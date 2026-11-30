@@ -375,8 +375,8 @@ From `constants.ini` (mounted at `/app/constants.ini`, section `[DSL]`):
 |---|---|
 | `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` | The database DSLs (`/dmr/...`) and `/chats/classify` |
 | `GLOBAL_CLASSIFIER_DMR_AGENT` | The GC's DMR agent, for example `http://gc-dmr-agent:8077`. `/v1/messages` is appended. |
-| `GLOBAL_CLASSIFIER_DMR_AGENT_ID` | The GC's agent ID (its CentOps `clientId`), used by the loop guard. **Set it per environment.** While it's empty, the loop guard never matches, and a WARNING is logged at startup. A value that isn't a UUID (a typo, a placeholder) stops the service from starting. |
-| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/dmr` DSLs' guard requires. Ruuter public reads the same key from the same file. **Replace the repo's `dmr-service-dev-token` per environment** (for example `openssl rand -hex 32`); while it's the dev value, a WARNING is logged at startup. An empty value stops the service from starting. |
+| `GLOBAL_CLASSIFIER_DMR_AGENT_ID` | The GC's agent ID (its CentOps `clientId`), used by the loop guard. **Set it per environment**: the repo leaves it empty. While it's empty, the loop guard never matches, and a WARNING is logged at startup. A value that isn't a UUID (a typo, a placeholder) stops the service from starting. |
+| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/dmr` DSLs' guard requires. Ruuter public reads the same key from the same file. **Set it in every environment, local stacks included** (for example `openssl rand -hex 32`): the repo leaves it empty, and while it's empty the service refuses to start and the guard rejects every `/dmr` call. |
 
 From environment variables:
 

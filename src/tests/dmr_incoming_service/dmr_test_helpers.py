@@ -1,9 +1,31 @@
 """Fakes and builders for the dmr_incoming_service tests (unique name: tests share one sys.path)."""
 
 import copy
+import re
 import uuid
+from pathlib import Path
 
 from dmr_incoming_service.clients import ClassifyResult
+
+REPO_CONSTANTS = Path(__file__).resolve().parents[3] / "constants.ini"
+SERVICE_TOKEN_KEY = "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN"
+TEST_SERVICE_TOKEN = "test-service-token"
+
+
+def constants_with(**values):
+    """The repo's constants.ini as text, with these keys set (None: key left out). The repo leaves
+    the service token empty and settings.py refuses to load without one, so the test token is
+    filled in unless the caller sets that key itself."""
+    values = {SERVICE_TOKEN_KEY: TEST_SERVICE_TOKEN, **values}
+    constants = REPO_CONSTANTS.read_text(encoding="utf-8")
+    for key, value in values.items():
+        constants = re.sub(rf"(?m)^{key}=.*\n?", "", constants)
+        if value is not None:
+            if not constants.endswith("\n"):
+                constants += "\n"
+            constants += f"{key}={value}\n"
+    return constants
+
 
 GC_ID = "d3b07384-d9a0-4c3f-a4e2-123456789abc"
 AGENCY_A = "a1e45678-12bc-4ef0-9876-def123456789"

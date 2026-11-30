@@ -42,8 +42,9 @@ GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN=<a random secret, e.g. from: openssl rand -h
 ```
 - `GLOBAL_CLASSIFIER_DMR_AGENT` must point to the agent's **service name and port** (step 6).
 - `GLOBAL_CLASSIFIER_DMR_AGENT_ID` is empty in the repo on purpose. Set it in staging. While it's empty, the loop guard (which skips messages from the GC itself) is off, and the service logs `GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty` at WARNING when it starts. If the value isn't a UUID (for example the placeholder above, left in), the service refuses to start with `... is not a UUID`.
-- `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` protects the `/dmr` Ruuter DSLs. Their `.guard` answers `401` unless the request carries this value in the `x-dmr-service-token` header, and the service sends it on every database call. **Replace the repo's `dmr-service-dev-token`**: anyone who knows it can read and change `dmr_incoming_messages` through ruuter-public. The service and Ruuter public must read the **same** `constants.ini`. With an empty value the service refuses to start, and the guard rejects every call. With a different value in each, every insert fails with `database call messages/insert returned HTTP 401` and DMR keeps redelivering. Ruuter prints the guard, token included, in its `Loaded Guards` line at startup, so treat the Ruuter log as sensitive, or rotate the token if that log is shared.
+- `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` protects the `/dmr` Ruuter DSLs. Their `.guard` answers `401` unless the request carries this value in the `x-dmr-service-token` header, and the service sends it on every database call. **It's empty in the repo: set a random secret**. Anyone who knows it can read and change `dmr_incoming_messages` through ruuter-public. The service and Ruuter public must read the **same** `constants.ini`. With an empty value the service refuses to start, and the guard rejects every call. With a different value in each, every insert fails with `database call messages/insert returned HTTP 401` and DMR keeps redelivering. Ruuter prints the guard, token included, in its `Loaded Guards` line at startup, so treat the Ruuter log as sensitive, or rotate the token if that log is shared.
 - Check that `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` is already correct. The service reaches the database and `/chats/classify` through it. `GLOBAL_CLASSIFIER_RESQL` is used by Ruuter, not by the service.
+- The service and Ruuter read `constants.ini` only at startup. If you change it later, restart both: `docker compose restart ruuter-public dmr-incoming-service`.
 ---
 ## 3. Run the database migration
 The migration creates the `dmr_incoming_messages` table and its enum types (Liquibase changelog `global-classifier-script-v28-dmr-incoming-messages.sql`).
@@ -70,6 +71,8 @@ Restart both so they load the new files (Ruuter reads the guard and `constants.i
 ```bash
 docker compose restart resql ruuter-public
 ```
+Ruuter takes about 30–40 s to start. Wait until `docker logs ruuter-public` shows `Started RuuterApplication`; before that, curl gets an empty reply. The `Loaded Guards` line just above it shows the token Ruuter loaded.
+
 Then check the guard and one of the DSLs from the staging host (`docker-compose.yml` publishes Ruuter public on port `8086`; the Ruuter image has no `curl`). Without the token the answer is `401 {"response":"unauthorized"}`. With it, an unknown id answers `200 {"response":[]}`:
 ```bash
 # without the token: 401
@@ -224,7 +227,6 @@ Watch these WARNING lines too:
 | `DMR message ... waited Ns in the queue` | A message was answered `failed` without classifying, because it waited too long. Its row has `error_reason = 'waited too long in the queue'`. |
 | `the queue-wait limit is off` (at startup) | `DMR_STALE_AFTER_SECONDS` is too short for the timeouts. Fine for a quick test, not for staging. |
 | `GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty` (at startup) | The loop guard is off. Set the ID (step 2). |
-| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN is the repo's development value` (at startup) | Anyone who knows the repo's token can call the `/dmr` DSLs. Set a random secret (step 2). |
 
 A query for a dashboard:
 

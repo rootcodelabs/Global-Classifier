@@ -6,32 +6,34 @@ import os
 from dmr_incoming_service.processor import is_uuid
 
 
+# The constants.ini keys this service reads. Their values live only in constants.ini; the repo
+# leaves both empty, and each environment sets them.
+GC_AGENT_ID_KEY = "GLOBAL_CLASSIFIER_DMR_AGENT_ID"
+SERVICE_TOKEN_KEY = "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN"
+
+
 def parse_gc_agent_id(value: str) -> str:
-    """GLOBAL_CLASSIFIER_DMR_AGENT_ID, checked. Empty is allowed (the repo default until staging;
-    app.py warns at startup). Anything else must be a UUID: a typo or a copied placeholder would
-    switch the loop guard off just as quietly, while it looks set, so it stops the service.
+    """GLOBAL_CLASSIFIER_DMR_AGENT_ID, checked. Empty is allowed (the repo default; app.py warns at
+    startup). Anything else must be a UUID: a typo or a copied placeholder would switch the loop
+    guard off just as quietly, while it looks set, so it stops the service.
     """
     value = (value or "").strip()
     if value and not is_uuid(value):
         raise RuntimeError(
-            "GLOBAL_CLASSIFIER_DMR_AGENT_ID in constants.ini is not a UUID. Set it to the GC's "
-            "CentOps clientId, or leave it empty."
+            f"{GC_AGENT_ID_KEY} in constants.ini is not a UUID. Set it to the GC's CentOps "
+            "clientId, or leave it empty."
         )
     return value
-
-
-# The repo's constants.ini value, for local stacks only. app.py warns when it is still in use.
-DEV_SERVICE_TOKEN = "dmr-service-dev-token"
 
 
 def parse_service_token(value: str) -> str:
     """GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN, checked. The guard of the /dmr DSLs rejects every call
     without it, so with an empty value every insert would fail and DMR would redeliver forever:
-    stop the service instead."""
+    stop the service instead. The repo leaves it empty, so every stack must set it."""
     value = (value or "").strip()
     if not value:
         raise RuntimeError(
-            "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN in constants.ini is empty. Set it to the same "
+            f"{SERVICE_TOKEN_KEY} in constants.ini is empty. Set it to the same "
             "secret Ruuter public reads; the /dmr DSLs' guard rejects calls without it."
         )
     return value
@@ -57,11 +59,11 @@ _RUUTER_PUBLIC = _dsl["GLOBAL_CLASSIFIER_RUUTER_PUBLIC"].rstrip("/")
 # Database access goes through Ruuter: DSL/Ruuter.public/global-classifier/POST/dmr/
 DB_URL = f"{_RUUTER_PUBLIC}/dmr"
 # Sent on every database call; the DSLs' .guard compares it with the same constants.ini key
-SERVICE_TOKEN = parse_service_token(_dsl.get("GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN", ""))
+SERVICE_TOKEN = parse_service_token(_dsl.get(SERVICE_TOKEN_KEY, ""))
 CLASSIFY_URL = f"{_RUUTER_PUBLIC}/chats/classify"
 DMR_AGENT_SEND_URL = f"{_dsl['GLOBAL_CLASSIFIER_DMR_AGENT'].rstrip('/')}/v1/messages"
 # The GC's own DMR agent ID (its CentOps clientId), used by the loop guard
-GC_AGENT_ID = parse_gc_agent_id(_dsl["GLOBAL_CLASSIFIER_DMR_AGENT_ID"])
+GC_AGENT_ID = parse_gc_agent_id(_dsl[GC_AGENT_ID_KEY])
 
 
 def _env_float(name: str, default: float) -> float:

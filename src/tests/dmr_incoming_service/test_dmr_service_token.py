@@ -1,10 +1,8 @@
 """GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN: the secret the guard of the /dmr Ruuter DSLs requires.
-The service sends it on every database call, refuses to start without it, and warns when it is
-still the repo's development value.
+The service sends it on every database call and refuses to start without it. The repo leaves it
+empty: each environment sets it in its own constants.ini.
 """
 
-import asyncio
-import logging
 import os
 import re
 import subprocess
@@ -16,14 +14,13 @@ import pytest
 from dmr_incoming_service import app as app_module
 from dmr_incoming_service import settings
 from dmr_incoming_service.clients import SERVICE_TOKEN_HEADER
-from dmr_incoming_service.settings import DEV_SERVICE_TOKEN, parse_service_token
+from dmr_incoming_service.settings import SERVICE_TOKEN_KEY, parse_service_token
 
 SRC_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = SRC_DIR.parent
 REPO_CONSTANTS = REPO_DIR / "constants.ini"
 GUARD = REPO_DIR / "DSL/Ruuter.public/global-classifier/POST/dmr/.guard"
-TOKEN_KEY = "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN"
-DEV_WARNING = "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN is the repo's development value"
+TOKEN_KEY = SERVICE_TOKEN_KEY
 
 
 # ---- parse_service_token
@@ -71,35 +68,6 @@ def test_service_starts_with_a_token(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-# ---- the startup warning
-
-
-def start_and_stop_the_app():
-    async def scenario():
-        async with app_module.lifespan(app_module.app):
-            pass
-
-    asyncio.run(scenario())
-
-
-def test_dev_token_is_warned_about_at_startup(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "SERVICE_TOKEN", DEV_SERVICE_TOKEN)
-
-    with caplog.at_level(logging.WARNING, logger="dmr_incoming_service"):
-        start_and_stop_the_app()
-
-    assert any(DEV_WARNING in r.getMessage() for r in caplog.records)
-
-
-def test_no_warning_with_a_real_token(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "SERVICE_TOKEN", "a-real-secret")
-
-    with caplog.at_level(logging.WARNING, logger="dmr_incoming_service"):
-        start_and_stop_the_app()
-
-    assert not any(DEV_WARNING in r.getMessage() for r in caplog.records)
-
-
 # ---- the guard, the client and constants.ini agree
 
 
@@ -113,10 +81,11 @@ def test_guard_checks_the_header_and_key_the_service_uses():
     assert "status: 401" in guard
 
 
-def test_repo_constants_has_the_dev_token():
+def test_repo_constants_leaves_the_token_empty():
+    # The secret lives only in each environment's constants.ini, never in the repo
     constants = REPO_CONSTANTS.read_text(encoding="utf-8")
 
-    assert f"{TOKEN_KEY}={DEV_SERVICE_TOKEN}" in constants.splitlines()
+    assert f"{TOKEN_KEY}=" in constants.splitlines()
 
 
 def test_real_client_sends_the_configured_token():

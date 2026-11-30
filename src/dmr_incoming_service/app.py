@@ -60,22 +60,12 @@ processor = Processor(
 
 def _warn_if_no_gc_agent_id() -> None:
     """An empty GC agent ID switches the loop guard off. Not fatal: the echo guard still rejects
-    the GC's own results, and the repo's constants.ini leaves it empty until staging."""
+    the GC's own results, and the repo's constants.ini leaves it empty."""
     if not settings.GC_AGENT_ID:
         logger.warning(
             "GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty: the loop guard is off (messages from the "
             "GC itself are not skipped; the echo guard still rejects its own results). "
             "Set it to the GC's CentOps clientId."
-        )
-
-
-def _warn_if_dev_service_token() -> None:
-    """The repo's constants.ini ships a known token so local stacks work. Anyone who knows it can
-    call the /dmr DSLs, so a real deployment must replace it."""
-    if settings.SERVICE_TOKEN == settings.DEV_SERVICE_TOKEN:
-        logger.warning(
-            "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN is the repo's development value: anyone who can "
-            "reach ruuter-public can call the /dmr DSLs. Set a random secret outside local stacks."
         )
 
 
@@ -123,7 +113,6 @@ async def lifespan(app: FastAPI):
         settings.SWEEP_INTERVAL_SECONDS,
     )
     _warn_if_no_gc_agent_id()
-    _warn_if_dev_service_token()
     _warn_if_no_queue_wait_limit()
     try:
         yield

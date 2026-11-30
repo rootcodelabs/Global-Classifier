@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,11 +12,16 @@ import pytest
 from dmr_incoming_service import app as app_module
 from dmr_incoming_service import settings
 from dmr_incoming_service.processor import Processor
-from dmr_incoming_service.settings import parse_gc_agent_id
-from dmr_test_helpers import GC_ID, make_envelope, result_message
+from dmr_incoming_service.settings import GC_AGENT_ID_KEY, parse_gc_agent_id
+from dmr_test_helpers import (
+    GC_ID,
+    REPO_CONSTANTS,
+    constants_with,
+    make_envelope,
+    result_message,
+)
 
 SRC_DIR = Path(__file__).resolve().parents[2]
-REPO_CONSTANTS = SRC_DIR.parent / "constants.ini"
 EMPTY_WARNING = "GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty"
 
 
@@ -27,6 +31,13 @@ EMPTY_WARNING = "GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty"
 @pytest.mark.parametrize("value", ["", "   ", None])
 def test_empty_id_is_allowed(value):
     assert parse_gc_agent_id(value) == ""
+
+
+def test_repo_constants_leaves_the_id_empty():
+    # The value lives only in each environment's constants.ini
+    constants = REPO_CONSTANTS.read_text(encoding="utf-8")
+
+    assert f"{GC_AGENT_ID_KEY}=" in constants.splitlines()
 
 
 @pytest.mark.parametrize("value", [GC_ID, f"  {GC_ID}  ", GC_ID.upper()])
@@ -50,15 +61,10 @@ def test_id_that_is_not_a_uuid_is_refused(value):
 
 
 def import_settings_with(agent_id, tmp_path):
-    """Imports settings in a fresh interpreter with the repo's constants.ini, but this agent ID."""
-    constants = REPO_CONSTANTS.read_text(encoding="utf-8")
-    constants = re.sub(
-        r"(?m)^GLOBAL_CLASSIFIER_DMR_AGENT_ID=.*$",
-        f"GLOBAL_CLASSIFIER_DMR_AGENT_ID={agent_id}",
-        constants,
-    )
+    """Imports settings in a fresh interpreter with the repo's constants.ini (plus the test
+    token), but this agent ID."""
     path = tmp_path / "constants.ini"
-    path.write_text(constants, encoding="utf-8")
+    path.write_text(constants_with(**{GC_AGENT_ID_KEY: agent_id}), encoding="utf-8")
     env = {**os.environ, "CONSTANTS_FILE": str(path), "PYTHONPATH": str(SRC_DIR)}
     return subprocess.run(
         [sys.executable, "-c", "import dmr_incoming_service.settings"],
