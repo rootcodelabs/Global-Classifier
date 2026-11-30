@@ -1,0 +1,39 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Sweeper: claim closed DMR messages whose result was not delivered, last tried more than olderThanSeconds ago, so it can be sent again"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: olderThanSeconds
+        type: number
+        description: "Seconds since the last try to send the result"
+
+updateUnansweredDmrIncomingMessages:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/update-unanswered-dmr-incoming-messages"
+    body:
+      olderThanSeconds: ${incoming.body.olderThanSeconds}
+  result: unansweredResult
+  error: returnDatabaseError
+  next: checkUnansweredResult
+
+checkUnansweredResult:
+  switch:
+    - condition: ${200 <= unansweredResult.response.statusCodeValue && unansweredResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${unansweredResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not claim unanswered DMR messages"
+  next: end

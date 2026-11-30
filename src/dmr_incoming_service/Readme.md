@@ -37,7 +37,7 @@ sequenceDiagram
     participant S as DMR server + RabbitMQ
     participant AG as GC DMR agent (gc-dmr-agent:8077)
     participant GC as dmr-incoming-service (:8095)
-    participant DB as Resql / users_db
+    participant DB as Ruuter /dmr/* → Resql → users_db
     participant CL as Ruuter /chats/classify → Triton
     AA->>S: ChatMessage for the GC (encrypted)
     S->>AG: push
@@ -57,11 +57,11 @@ The DMR agent decrypts the message and POSTs it to the URL in its `OUTGOING_MESS
 
 **Why ack first:** DMR waits at most **2 s** (`MESSAGE_DELIVERY_TIMEOUT_MS`) for a 2xx. Without one, it redelivers the same envelope. Classifying takes longer than that, so the service acks after a single database insert and does the rest on its own thread pool (`DMR_PROCESS_WORKERS` threads).
 
-**Why a separate pool:** the ack runs on Starlette's shared thread pool (40 threads). If classifying ran there too, slow classifications could take every thread, the ack would wait past 2 s and DMR would redeliver. With a pool of its own, the ack no longer competes with classification; it shares its threads only with the quick Resql calls of other acks and `GET /dmr/messages/{id}`. A backlog waits in the process pool's queue instead:
+**Why a separate pool:** the ack runs on Starlette's shared thread pool (40 threads). If classifying ran there too, slow classifications could take every thread, the ack would wait past 2 s and DMR would redeliver. With a pool of its own, the ack no longer competes with classification; it shares its threads only with the database calls of other acks and `GET /dmr/messages/{id}`. A backlog waits in the process pool's queue instead:
 
 - The messages in it are already acked and recorded.
-- A message that waited longer than `DMR_STALE_AFTER_SECONDS − (2 × DMR_RESQL_TIMEOUT + DMR_CLASSIFY_TIMEOUT)` (260 s by default) is not classified, because the sweeper would likely close its row before the result is recorded. It's logged at WARNING, recorded as `FAILED` "waited too long in the queue", and answered `failed` right away. This keeps the workers on messages that can still be answered, and keeps the sweeper's "processing interrupted" ERROR for crashes. The limit is best effort: a call can run past its timeout, and if the sweeper closes the row first, the result is dropped and the sender gets the sweeper's single `failed`.
-- If `DMR_STALE_AFTER_SECONDS` isn't longer than `2 × DMR_RESQL_TIMEOUT + DMR_CLASSIFY_TIMEOUT` (40 s by default), for example `10` for a quick sweeper test, the limit is off, and a WARNING at startup says so.
+- A message that waited longer than `DMR_STALE_AFTER_SECONDS − (2 × DMR_DB_TIMEOUT + DMR_CLASSIFY_TIMEOUT)` (260 s by default) is not classified, because the sweeper would likely close its row before the result is recorded. It's logged at WARNING, recorded as `FAILED` "waited too long in the queue", and answered `failed` right away. This keeps the workers on messages that can still be answered, and keeps the sweeper's "processing interrupted" ERROR for crashes. The limit is best effort: a call can run past its timeout, and if the sweeper closes the row first, the result is dropped and the sender gets the sweeper's single `failed`.
+- If `DMR_STALE_AFTER_SECONDS` isn't longer than `2 × DMR_DB_TIMEOUT + DMR_CLASSIFY_TIMEOUT` (40 s by default), for example `10` for a quick sweeper test, the limit is off, and a WARNING at startup says so.
 - When the queue reaches `DMR_QUEUE_WARN_AT` messages (waiting or in progress), a WARNING `DMR process pool backlog` is logged, and an INFO once it's back to half of that.
 - On shutdown, queued messages are dropped; their rows stay `RECEIVED` and the sweeper answers them after the restart. A message that arrives after the pool has stopped gets `503`, so DMR redelivers it and the redelivery resumes it.
 
@@ -76,7 +76,7 @@ The pool size also caps this service's classify calls in flight. It helps keep D
 | Method and path | Purpose |
 |---|---|
 | `POST /dmr/incoming` | Receives a message from the GC's DMR agent. Acks right away, then classifies and answers in the background. |
-| `GET /dmr/messages/{message_id}` | The database row for one message, without content. For tests and debugging only. `404` if it doesn't exist, `503` if Resql fails. |
+| `GET /dmr/messages/{message_id}` | The database row for one message, without content. For tests and debugging only. `404` if it doesn't exist, `503` if the database call fails. |
 | `GET /health` | `{"status":"healthy","service":"dmr-incoming-service"}`. The Docker healthcheck uses it. |
 
 The service runs on port **8095** with **one** uvicorn worker. The sweeper and the in-flight tracking live in the process, so it must not run more than one worker.
@@ -345,7 +345,23 @@ Every claim is a single atomic `UPDATE`, so a slow job in the process pool and t
 | `response_status` | `dmr_response_status`: `NULL` (not sent yet) → `PENDING` / `SENT` / `SKIPPED` / `FAILED` |
 | `response_error`, `response_attempts`, `response_attempted_at`, `responded_at` | Send bookkeeping |
 
-The Resql queries are in `DSL/Resql/global-classifier/POST/*dmr*.sql`: insert, update the result, update the response status, claim stale rows, claim unanswered rows, and get one row. The service also uses the existing `get-agency` query.
+The service reaches the database only through Ruuter public, like the other GC flows. Each DSL under `DSL/Ruuter.public/global-classifier/POST/dmr/` runs one Resql query and returns its rows (`{"response": [...]}`), or `500` when Resql fails:
+
+| Ruuter DSL (`POST`) | Resql query | Used for |
+|---|---|---|
+| `/dmr/messages/insert` | `insert-dmr-incoming-message` | Record the message before the ack (no rows: a duplicate) |
+| `/dmr/messages/get` | `get-dmr-incoming-message` | Duplicate check and `GET /dmr/messages/{id}` |
+| `/dmr/messages/update` | `update-dmr-incoming-message` | Close a `RECEIVED` row with its outcome (no rows: the sweeper closed it) |
+| `/dmr/messages/response-status` | `update-dmr-response-status` | Record how sending the result went |
+| `/dmr/messages/stale` | `update-stale-dmr-incoming-messages-failed` | Sweeper: claim rows stuck in `RECEIVED` |
+| `/dmr/messages/unanswered` | `update-unanswered-dmr-incoming-messages` | Sweeper: claim results that were never delivered |
+| `/dmr/agencies/get` | `get-agency` (existing) | Whether the sender is a known agency |
+
+Each DSL lists every field in its allowlist, and Ruuter treats an allowlisted field that is missing **or `null`** as an error (`Request has errors: field(s) missing`, an empty `500`). So the service never sends `null`: "no value" is `""`, which the SQL turns into `NULL` with `NULLIF(:x, '')`. That includes `senderKnown` (`"true"`, `"false"` or `""`).
+
+**Only the service may call these DSLs.** They write the rows that decide which results the GC sends, so `POST/dmr/.guard` runs before each of them and answers `401` unless the request carries `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` in the `x-dmr-service-token` header. `DbClient` sends it on every call. `/chats/classify` is outside `dmr/` and is not affected.
+
+**No rows must really mean no rows.** The service reads an empty result as "duplicate" (insert) or "the sweeper already closed it" (update), so `DbClient` accepts only a list of rows. Any other 200 body, for example `{"response": null}`, an empty body or a string, raises `DbError`, as does any non-2xx status (a `401` from the guard, a `500` from a failed query). The ack then answers `500` and DMR redelivers, instead of the message or its result being dropped silently.
 
 `GET /dmr/messages/{id}` returns the same columns in camelCase, without `chat_created_at` and `classification`.
 
@@ -357,16 +373,16 @@ From `constants.ini` (mounted at `/app/constants.ini`, section `[DSL]`):
 
 | Key | Used for |
 |---|---|
-| `GLOBAL_CLASSIFIER_RESQL` | Resql base URL |
-| `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` | `/chats/classify` |
+| `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` | The database DSLs (`/dmr/...`) and `/chats/classify` |
 | `GLOBAL_CLASSIFIER_DMR_AGENT` | The GC's DMR agent, for example `http://gc-dmr-agent:8077`. `/v1/messages` is appended. |
 | `GLOBAL_CLASSIFIER_DMR_AGENT_ID` | The GC's agent ID (its CentOps `clientId`), used by the loop guard. **Set it per environment.** While it's empty, the loop guard never matches, and a WARNING is logged at startup. A value that isn't a UUID (a typo, a placeholder) stops the service from starting. |
+| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/dmr` DSLs' guard requires. Ruuter public reads the same key from the same file. **Replace the repo's `dmr-service-dev-token` per environment** (for example `openssl rand -hex 32`); while it's the dev value, a WARNING is logged at startup. An empty value stops the service from starting. |
 
 From environment variables:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DMR_RESQL_TIMEOUT` | `5` s | Longer than DMR's 2 s on purpose: a slow insert that succeeds is still processed. |
+| `DMR_DB_TIMEOUT` | `5` s | Per database call (Ruuter, then Resql). Longer than DMR's 2 s on purpose: a slow insert that succeeds is still processed. |
 | `DMR_CLASSIFY_TIMEOUT` | `30` s | |
 | `DMR_AGENT_TIMEOUT` | `10` s | |
 | `DMR_AGENT_SEND_ATTEMPTS` | `3` | Tries in a row on a transient failure |
@@ -386,6 +402,7 @@ The GC DMR agent needs `OUTGOING_MESSAGE_ENDPOINT=http://dmr-incoming-service:80
 ## 11. Security
 
 - **Keep port 8095 internal.** `/dmr/incoming` has no authentication and trusts `senderId`. Anyone who can reach it can make the GC send a message, as the GC, to any agency. The main compose files don't publish the port.
+- **The `/dmr` database DSLs need the service token.** They are on ruuter-public, which other clients can reach, so their guard requires `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN`. Set a real secret per environment. Ruuter prints its guards, token included, in the `Loaded Guards` line at startup, so treat the Ruuter log as sensitive. Blocking `/dmr/` for external traffic at the ingress as well is still a good idea.
 - **No content at rest or in logs.** The service never stores or logs message text, and its HTTP clients never log request bodies. Ruuter's `/chats/classify` still logs POST bodies at INFO, so its log level needs to change before real use.
 
 ---
@@ -397,11 +414,11 @@ The GC DMR agent needs `OUTGOING_MESSAGE_ENDPOINT=http://dmr-incoming-service:80
 | `app.py` | FastAPI routes, starting the process pool and the sweeper thread |
 | `process_pool.py` | The bounded thread pool for classifying and answering, with the backlog warning |
 | `processor.py` | Accept, process, the payload builders and the sweeper logic |
-| `clients.py` | HTTP clients for Resql, `/chats/classify` and the DMR agent |
+| `clients.py` | HTTP clients for the database (Ruuter's `/dmr` DSLs), `/chats/classify` and the DMR agent |
 | `settings.py` | `constants.ini` and environment settings |
 | `Dockerfile` | `python:3.12-slim` running uvicorn on port 8095 with one worker |
 
-Unit tests are in [`src/tests/dmr_incoming_service`](../tests/dmr_incoming_service). Resql, classify and the agent are faked, so no stack is needed:
+Unit tests are in [`src/tests/dmr_incoming_service`](../tests/dmr_incoming_service). The database, classify and the agent are faked, so no stack is needed. The fake database fails a test that sends `None`, as the real DSLs would:
 
 ```bash
 uv run pytest src/tests/dmr_incoming_service -v

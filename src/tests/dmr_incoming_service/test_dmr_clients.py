@@ -7,9 +7,9 @@ import requests
 
 from dmr_incoming_service.clients import (
     ClassifyClient,
+    DbClient,
+    DbError,
     DmrAgentClient,
-    ResqlClient,
-    ResqlError,
 )
 
 
@@ -30,23 +30,76 @@ def session(answer):
     return mock
 
 
-def test_resql_returns_rows_and_posts_to_the_query_url():
-    s = session(response(200, [{"id": 1}]))
-    client = ResqlClient("http://resql:8082/global-classifier/", 5, s)
+RUUTER_DMR = "http://ruuter-public:8086/global-classifier/dmr"
+TOKEN = "test-service-token"
 
-    assert client.call("get-agency", {"agencyId": "a"}) == [{"id": 1}]
-    assert s.post.call_args.args[0] == "http://resql:8082/global-classifier/get-agency"
+
+def db(answer):
+    return DbClient(RUUTER_DMR, 5, TOKEN, session(answer))
+
+
+def test_db_returns_the_rows_ruuter_wraps_and_posts_to_the_dsl_url():
+    s = session(response(200, {"response": [{"id": 1}]}))
+    client = DbClient(RUUTER_DMR + "/", 5, TOKEN, s)
+
+    assert client.call("agencies/get", {"agencyId": "a"}) == [{"id": 1}]
+    assert s.post.call_args.args[0] == RUUTER_DMR + "/agencies/get"
+    assert s.post.call_args.kwargs["json"] == {"agencyId": "a"}
     assert s.post.call_args.kwargs["timeout"] == 5
 
 
-def test_resql_errors_raise_resql_error():
-    for answer in (requests.Timeout(), requests.ConnectionError(), response(500, [])):
-        with pytest.raises(ResqlError):
-            ResqlClient("http://resql", 5, session(answer)).call("q", {})
+def test_db_sends_the_service_token_the_guard_checks():
+    s = session(response(200, {"response": []}))
+    DbClient(RUUTER_DMR, 5, TOKEN, s).call("messages/get", {"messageId": "x"})
+
+    headers = s.post.call_args.kwargs["headers"]
+    assert headers["x-dmr-service-token"] == TOKEN
+    assert headers["Content-Type"] == "application/json"
 
 
-def test_resql_empty_body_is_no_rows():
-    assert ResqlClient("http://resql", 5, session(response(200))).call("q", {}) == []
+def test_db_accepts_a_bare_list():
+    assert db(response(200, [{"id": 1}])).call("q", {}) == [{"id": 1}]
+
+
+def test_db_no_rows():
+    assert db(response(200, {"response": []})).call("q", {}) == []
+
+
+def test_db_errors_raise_db_error():
+    # The DSLs answer 500 when Resql fails, and an allowlist failure is a 500 with an empty body.
+    # The guard answers 401 when the token is missing or wrong.
+    for answer in (
+        requests.Timeout(),
+        requests.ConnectionError(),
+        response(500, {"response": "Could not record the DMR message"}),
+        response(500),
+        response(401, {"response": "unauthorized"}),
+        response(404, {"response": "not found"}),
+    ):
+        with pytest.raises(DbError):
+            db(answer).call("q", {})
+
+
+def test_db_unexpected_200_body_is_an_error_not_no_rows():
+    # No rows means "duplicate" to accept() and "the sweeper closed it" to _record(), so a body
+    # that isn't a list of rows must fail loudly instead of silently dropping a message
+    for body in (
+        None,  # empty body
+        {"response": None},
+        {"response": "unauthorized"},
+        {"response": {"messageId": "x"}},
+        {"other": []},
+        "rows",
+    ):
+        with pytest.raises(DbError, match="unexpected body"):
+            db(response(200, body)).call("messages/update", {})
+
+
+def test_db_body_that_is_not_json_is_an_error():
+    answer = response(200, {})
+    answer.json.side_effect = ValueError("no JSON")
+    with pytest.raises(DbError, match="not JSON"):
+        db(answer).call("q", {})
 
 
 def test_classify_success_and_failures():

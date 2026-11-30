@@ -26,10 +26,10 @@ def clock():
 
 
 @pytest.fixture
-def limited(resql, classifier, agent, sleeps, clock):
+def limited(db, classifier, agent, sleeps, clock):
     """A processor whose jobs may wait at most 260 s, as with the default settings."""
     return Processor(
-        resql,
+        db,
         classifier,
         agent,
         gc_agent_id=GC_ID,
@@ -46,7 +46,7 @@ def test_accept_records_when_the_job_was_accepted(limited, clock):
 
 
 def test_job_that_waited_too_long_is_answered_failed_without_classifying(
-    limited, resql, classifier, agent, clock, caplog
+    limited, db, classifier, agent, clock, caplog
 ):
     _, _, job = limited.accept(make_envelope())
     clock.now += 261
@@ -56,9 +56,9 @@ def test_job_that_waited_too_long_is_answered_failed_without_classifying(
 
     # Nothing that takes time: no sender lookup, no classify
     assert classifier.calls == []
-    assert resql.params("get-agency") == []
+    assert db.params("agencies/get") == []
     # Closed now with its own reason, not left for the sweeper's "processing interrupted"
-    update = resql.last("update-dmr-incoming-message")
+    update = db.last("messages/update")
     assert update["status"] == "FAILED"
     assert update["errorReason"] == QUEUE_TIMEOUT_REASON
     assert update["resultStatus"] == "FAILED"
@@ -66,7 +66,7 @@ def test_job_that_waited_too_long_is_answered_failed_without_classifying(
     assert agent.sent[0]["recipientId"] == AGENCY_A
     content = json.loads(agent.sent[0]["payload"]["messages"][0]["content"])
     assert content["status"] == "failed"
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "SENT"
+    assert db.last("messages/response-status")["responseStatus"] == "SENT"
     assert limited._in_flight == set()
     warnings = [
         r for r in caplog.records if "waited 261s in the queue" in r.getMessage()
@@ -77,40 +77,40 @@ def test_job_that_waited_too_long_is_answered_failed_without_classifying(
 
 
 def test_waited_too_long_but_already_swept_sends_nothing(
-    limited, resql, classifier, agent, clock
+    limited, db, classifier, agent, clock
 ):
     _, _, job = limited.accept(make_envelope())
     clock.now += 400
     # The sweeper closed the row first
-    resql.answers["update-dmr-incoming-message"] = []
+    db.answers["messages/update"] = []
 
     limited.process(job)
 
     assert classifier.calls == []
     assert agent.sent == []
-    assert resql.params("update-dmr-response-status") == []
+    assert db.params("messages/response-status") == []
 
 
 def test_unusable_message_that_waited_too_long_is_still_rejected(
-    limited, resql, agent, clock
+    limited, db, agent, clock
 ):
     _, _, job = limited.accept(make_envelope(type="SomethingElse"))
     clock.now += 261
 
     limited.process(job)
 
-    assert resql.last("update-dmr-incoming-message")["status"] == "REJECTED"
+    assert db.last("messages/update")["status"] == "REJECTED"
     assert agent.sent == []
 
 
-def test_job_within_the_limit_is_classified(limited, resql, classifier, agent, clock):
+def test_job_within_the_limit_is_classified(limited, db, classifier, agent, clock):
     _, _, job = limited.accept(make_envelope())
     clock.now += 260
 
     limited.process(job)
 
     assert len(classifier.calls) == 1
-    assert resql.last("update-dmr-incoming-message")["status"] == "CLASSIFIED"
+    assert db.last("messages/update")["status"] == "CLASSIFIED"
     assert len(agent.sent) == 1
 
 

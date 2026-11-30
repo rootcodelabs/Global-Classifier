@@ -53,7 +53,7 @@ class PerRecipientAgent:
         return True, "", False
 
 
-def use_unique_response_ids(resql):
+def use_unique_response_ids(db):
     """Makes the fake insert hand out a new response_message_id per message, like the table does."""
     response_ids = {}
     lock = threading.Lock()
@@ -68,7 +68,7 @@ def use_unique_response_ids(resql):
                 }
             ]
 
-    resql.answers["insert-dmr-incoming-message"] = insert
+    db.answers["messages/insert"] = insert
     return response_ids
 
 
@@ -152,19 +152,19 @@ def assert_each_sender_got_its_own_result(senders, sent_envelopes, response_ids)
         assert content["agencyId"] == s["agency"]
 
 
-def response_statuses(resql):
+def response_statuses(db):
     return {
         p["messageId"]: p["responseStatus"]
-        for p in resql.params("update-dmr-response-status")
+        for p in db.params("messages/response-status")
     }
 
 
 # ---- tests
 
 
-def test_two_senders_interleaved_each_get_their_own_result(processor, resql):
+def test_two_senders_interleaved_each_get_their_own_result(processor, db):
     """Both accepted before either is processed, and processed in the opposite order."""
-    response_ids = use_unique_response_ids(resql)
+    response_ids = use_unique_response_ids(db)
     agency_a, agency_b = make_senders(2)
     processor.classifier = classifier_for([agency_a, agency_b])
     processor.agent = agent = PerRecipientAgent()
@@ -177,14 +177,14 @@ def test_two_senders_interleaved_each_get_their_own_result(processor, resql):
     assert_each_sender_got_its_own_result(
         [agency_a, agency_b], agent.sent, response_ids
     )
-    assert response_statuses(resql) == {
+    assert response_statuses(db) == {
         agency_a["envelope"]["id"]: "SENT",
         agency_b["envelope"]["id"]: "SENT",
     }
 
 
-def test_many_senders_at_once_each_get_their_own_result(processor, resql):
-    response_ids = use_unique_response_ids(resql)
+def test_many_senders_at_once_each_get_their_own_result(processor, db):
+    response_ids = use_unique_response_ids(db)
     senders = make_senders(CONCURRENT_SENDERS)
     # Every classify waits here until all of them are in flight. If processing were serialised,
     # the barrier would time out, the classify would fail and the results would say 'failed'.
@@ -196,16 +196,14 @@ def test_many_senders_at_once_each_get_their_own_result(processor, resql):
 
     assert sorted(classifier.calls) == sorted(s["chat"] for s in senders)
     assert_each_sender_got_its_own_result(senders, agent.sent, response_ids)
-    assert response_statuses(resql) == {s["envelope"]["id"]: "SENT" for s in senders}
-    closed = {
-        p["messageId"]: p["status"] for p in resql.params("update-dmr-incoming-message")
-    }
+    assert response_statuses(db) == {s["envelope"]["id"]: "SENT" for s in senders}
+    closed = {p["messageId"]: p["status"] for p in db.params("messages/update")}
     assert closed == {s["envelope"]["id"]: "CLASSIFIED" for s in senders}
     assert processor._in_flight == set()
 
 
-def test_one_unreachable_sender_does_not_affect_the_others(processor, resql, sleeps):
-    response_ids = use_unique_response_ids(resql)
+def test_one_unreachable_sender_does_not_affect_the_others(processor, db, sleeps):
+    response_ids = use_unique_response_ids(db)
     senders = make_senders(5)
     unreachable = senders[2]
     processor.classifier = classifier_for(senders)
@@ -213,7 +211,7 @@ def test_one_unreachable_sender_does_not_affect_the_others(processor, resql, sle
 
     receive_all_at_once(processor, senders)
 
-    statuses = response_statuses(resql)
+    statuses = response_statuses(db)
     assert statuses.pop(unreachable["envelope"]["id"]) == "PENDING"
     assert statuses == {
         s["envelope"]["id"]: "SENT" for s in senders if s is not unreachable

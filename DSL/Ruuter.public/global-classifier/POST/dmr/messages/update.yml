@@ -1,0 +1,71 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Close a RECEIVED DMR message with its outcome. Returns no rows when the row was no longer RECEIVED (the sweeper closed it)"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: messageId
+        type: string
+        description: "DMR envelope id (UUID)"
+      - field: status
+        type: string
+        description: "dmr_message_status: CLASSIFIED, REJECTED or FAILED"
+      - field: errorReason
+        type: string
+        description: "Why the message was rejected or failed, or empty"
+      - field: senderKnown
+        type: string
+        description: "Whether the sender is an integrated agency: true, false, or empty when not checked"
+      - field: resultStatus
+        type: string
+        description: "dmr_result_status, or empty"
+      - field: topAgencyId
+        type: string
+        description: "Top agency id (UUID), or empty"
+      - field: topAgencyName
+        type: string
+        description: "Top agency name, or empty"
+      - field: topConfidence
+        type: string
+        description: "Top confidence as a number string, or empty"
+      - field: classification
+        type: string
+        description: "Full classifier result as a JSON string, or empty"
+
+updateDmrIncomingMessage:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/update-dmr-incoming-message"
+    body:
+      messageId: ${incoming.body.messageId}
+      status: ${incoming.body.status}
+      errorReason: ${incoming.body.errorReason}
+      senderKnown: ${incoming.body.senderKnown}
+      resultStatus: ${incoming.body.resultStatus}
+      topAgencyId: ${incoming.body.topAgencyId}
+      topAgencyName: ${incoming.body.topAgencyName}
+      topConfidence: ${incoming.body.topConfidence}
+      classification: ${incoming.body.classification}
+  result: updateResult
+  error: returnDatabaseError
+  next: checkUpdateResult
+
+checkUpdateResult:
+  switch:
+    - condition: ${200 <= updateResult.response.statusCodeValue && updateResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${updateResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not update the DMR message"
+  next: end

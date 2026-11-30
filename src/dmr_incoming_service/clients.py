@@ -1,6 +1,6 @@
-"""HTTP clients for Resql, /chats/classify and the GC's own DMR agent.
+"""HTTP clients for the database (Ruuter's /dmr DSLs), /chats/classify and the GC's own DMR agent.
 Classify and agent failures come back as values with a readable reason, so the processor can
-record why something failed. Resql failures raise ResqlError. No client logs request bodies.
+record why something failed. Database failures raise DbError. No client logs request bodies.
 """
 
 from dataclasses import dataclass
@@ -24,44 +24,68 @@ def new_session(pool_maxsize: int = DEFAULT_POOL_MAXSIZE) -> requests.Session:
     return session
 
 
-class ResqlError(Exception):
-    """Resql could not run a query: unreachable, timed out or answered with an error status."""
+class DbError(Exception):
+    """A database call failed: Ruuter unreachable, timed out, an error status (the DSL answers
+    500 when Resql fails, the guard 401 on a wrong token), or a body that is not a list of rows."""
 
 
-class ResqlClient:
+# Header the guard of the /dmr DSLs checks (DSL/Ruuter.public/global-classifier/POST/dmr/.guard)
+SERVICE_TOKEN_HEADER = "x-dmr-service-token"
+
+
+class DbClient:
+    """Database access through Ruuter: each path is a DSL under {RUUTER_PUBLIC}/dmr that runs one
+    Resql query and returns its rows. Every call carries the service token, which the DSLs' guard
+    requires. The DSLs pass every field to Resql and list them all in the allowlist, which Ruuter
+    treats as required, so no field may be None: send "" for "no value"."""
+
     def __init__(
-        self, base_url: str, timeout: float, session: requests.Session | None = None
+        self,
+        base_url: str,
+        timeout: float,
+        service_token: str,
+        session: requests.Session | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.headers = {**JSON_HEADERS, SERVICE_TOKEN_HEADER: service_token}
         self.session = session or new_session()
 
-    def call(self, query: str, params: dict) -> list[dict]:
-        """POSTs to {RESQL}/{query} and returns the rows (camelCase keys)."""
+    def call(self, path: str, params: dict) -> list[dict]:
+        """POSTs to {base_url}/{path} and returns the rows (camelCase keys).
+        Anything but a list of rows raises DbError, never "no rows": callers read no rows as
+        "duplicate" or "already closed", so a wrong body taken as empty would silently drop a
+        message or its result.
+        """
         try:
             response = self.session.post(
-                f"{self.base_url}/{query}",
+                f"{self.base_url}/{path}",
                 json=params,
-                headers=JSON_HEADERS,
+                headers=self.headers,
                 timeout=self.timeout,
             )
         except requests.Timeout as error:
-            raise ResqlError(f"resql {query} timed out") from error
+            raise DbError(f"database call {path} timed out") from error
         except requests.RequestException as error:
-            raise ResqlError(
-                f"resql {query} unreachable: {type(error).__name__}"
+            raise DbError(
+                f"database call {path} unreachable: {type(error).__name__}"
             ) from error
         if response.status_code not in (200, 201):
-            raise ResqlError(f"resql {query} returned HTTP {response.status_code}")
-        if not response.content:
-            return []
+            raise DbError(f"database call {path} returned HTTP {response.status_code}")
         try:
-            rows = response.json()
+            body = response.json()
         except ValueError as error:
-            raise ResqlError(
-                f"resql {query} returned a body that is not JSON"
+            raise DbError(
+                f"database call {path} returned a body that is not JSON"
             ) from error
-        return rows if isinstance(rows, list) else []
+        # Ruuter wraps a DSL's return value as {"response": ...}; no rows is {"response": []}
+        rows = body.get("response") if isinstance(body, dict) else body
+        if not isinstance(rows, list):
+            raise DbError(
+                f"database call {path} returned an unexpected body: "
+                f"{type(rows).__name__} instead of a list of rows"
+            )
+        return rows
 
 
 @dataclass

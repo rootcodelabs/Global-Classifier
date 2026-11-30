@@ -1,0 +1,39 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "The integrated agency with this id, or no rows. Tells the DMR service whether a sender is a known agency"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: agencyId
+        type: string
+        description: "Agency id (UUID)"
+
+getAgency:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/get-agency"
+    body:
+      agencyId: ${incoming.body.agencyId}
+  result: agencyResult
+  error: returnDatabaseError
+  next: checkAgencyResult
+
+checkAgencyResult:
+  switch:
+    - condition: ${200 <= agencyResult.response.statusCodeValue && agencyResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${agencyResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not look up the agency"
+  next: end

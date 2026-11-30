@@ -105,7 +105,7 @@ def test_app_can_start_again_in_the_same_process(app_processor, agent):
 
 
 def test_message_after_the_pool_stopped_is_not_acked_and_can_resume(
-    app_processor, resql, agent
+    app_processor, db, agent
 ):
     envelope = make_envelope()
 
@@ -122,8 +122,8 @@ def test_message_after_the_pool_stopped_is_not_acked_and_can_resume(
     assert agent.sent == []
     # The claim is released, so the redelivery (which hits the dedupe) resumes the message
     assert app_processor._in_flight == set()
-    resql.answers["insert-dmr-incoming-message"] = []
-    resql.answers["get-dmr-incoming-message"] = [
+    db.answers["messages/insert"] = []
+    db.answers["messages/get"] = [
         {"status": "RECEIVED", "responseMessageId": RESPONSE_ID}
     ]
     _, redelivered, job = app_processor.accept(envelope)
@@ -165,8 +165,8 @@ def test_http_sessions_have_room_for_every_thread():
     # The ack's 40 threads, the process workers and the sweeper
     assert settings.HTTP_POOL_MAXSIZE == 40 + settings.PROCESS_WORKERS + 1
     real = app_module.processor
-    for client in (real.resql, real.classifier, real.agent):
-        adapter = client.session.get_adapter("http://resql")
+    for client in (real.db, real.classifier, real.agent):
+        adapter = client.session.get_adapter("http://db")
         assert adapter._pool_maxsize == settings.HTTP_POOL_MAXSIZE
 
 

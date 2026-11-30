@@ -3,7 +3,7 @@
 import json
 import logging
 
-from dmr_incoming_service.clients import ResqlError
+from dmr_incoming_service.clients import DbError
 from dmr_test_helpers import (
     AGENCY_A,
     CHAT_CREATED,
@@ -27,60 +27,54 @@ def stale_row(**overrides):
     return row
 
 
-def test_stale_rows_get_a_failed_result_and_an_error_log(
-    processor, resql, agent, caplog
-):
+def test_stale_rows_get_a_failed_result_and_an_error_log(processor, db, agent, caplog):
     row = stale_row()
-    resql.answers["update-stale-dmr-incoming-messages-failed"] = [row]
+    db.answers["messages/stale"] = [row]
 
     with caplog.at_level(logging.ERROR, logger="dmr_incoming_service"):
         assert processor.sweep_stale() == 1
 
-    assert resql.last("update-stale-dmr-incoming-messages-failed") == {
-        "olderThanSeconds": 300
-    }
+    assert db.last("messages/stale") == {"olderThanSeconds": 300}
     assert len(agent.sent) == 1
     sent = agent.sent[0]
     assert sent["recipientId"] == AGENCY_A
     content = json.loads(sent["payload"]["messages"][0]["content"])
     assert content["status"] == "failed"
     assert content["requestMessageId"] == row["messageId"]
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "SENT"
+    assert db.last("messages/response-status")["responseStatus"] == "SENT"
     assert f"stale DMR message {row['messageId']}" in caplog.text
 
 
-def test_stale_row_without_a_usable_chat_is_skipped(processor, resql, agent):
-    resql.answers["update-stale-dmr-incoming-messages-failed"] = [
-        stale_row(chatId=None)
-    ]
+def test_stale_row_without_a_usable_chat_is_skipped(processor, db, agent):
+    db.answers["messages/stale"] = [stale_row(chatId=None)]
 
     processor.sweep_stale()
 
     assert agent.sent == []
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "SKIPPED"
+    assert db.last("messages/response-status")["responseStatus"] == "SKIPPED"
 
 
-def test_no_stale_rows_does_nothing(processor, resql, agent):
+def test_no_stale_rows_does_nothing(processor, db, agent):
     assert processor.sweep_stale() == 0
     assert agent.sent == []
 
 
-def test_sweeper_survives_resql_errors(processor, resql, agent):
-    resql.answers["update-stale-dmr-incoming-messages-failed"] = ResqlError("down")
+def test_sweeper_survives_resql_errors(processor, db, agent):
+    db.answers["messages/stale"] = DbError("down")
 
     assert processor.sweep_stale() == 0
 
 
 def test_stale_row_send_failure_is_tried_once_and_left_pending(
-    processor, resql, agent, sleeps
+    processor, db, agent, sleeps
 ):
-    resql.answers["update-stale-dmr-incoming-messages-failed"] = [stale_row()]
+    db.answers["messages/stale"] = [stale_row()]
     agent.answer = (False, "GC DMR agent timed out", True)
 
     processor.sweep_stale()
 
     assert len(agent.sent) == 1 and sleeps == []  # the sweeper itself is the retry loop
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "PENDING"
+    assert db.last("messages/response-status")["responseStatus"] == "PENDING"
 
 
 # ---- results never delivered
@@ -98,15 +92,13 @@ def unanswered_row(**overrides):
     return row
 
 
-def test_unanswered_classified_result_is_sent_again_unchanged(processor, resql, agent):
+def test_unanswered_classified_result_is_sent_again_unchanged(processor, db, agent):
     row = unanswered_row()
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [row]
+    db.answers["messages/unanswered"] = [row]
 
     assert processor.sweep_unanswered() == 1
 
-    assert resql.last("update-unanswered-dmr-incoming-messages") == {
-        "olderThanSeconds": 120
-    }
+    assert db.last("messages/unanswered") == {"olderThanSeconds": 120}
     sent = agent.sent[0]
     assert sent["id"] == RESPONSE_ID  # same envelope id as the first try
     assert sent["recipientId"] == AGENCY_A
@@ -117,11 +109,11 @@ def test_unanswered_classified_result_is_sent_again_unchanged(processor, resql, 
         "agencyName": "Police",
         "confidence": 0.93,
     }
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "SENT"
+    assert db.last("messages/response-status")["responseStatus"] == "SENT"
 
 
-def test_unanswered_failed_result_is_sent_as_failed(processor, resql, agent):
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [
+def test_unanswered_failed_result_is_sent_as_failed(processor, db, agent):
+    db.answers["messages/unanswered"] = [
         unanswered_row(resultStatus="FAILED", topAgencyId=None, topAgencyName=None)
     ]
 
@@ -132,94 +124,86 @@ def test_unanswered_failed_result_is_sent_as_failed(processor, resql, agent):
 
 
 def test_resent_result_carries_the_envelope_type_not_the_stored_value(
-    processor, resql, agent
+    processor, db, agent
 ):
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [unanswered_row()]
+    db.answers["messages/unanswered"] = [unanswered_row()]
 
     processor.sweep_unanswered()
 
     assert agent.sent[0]["type"] == "ChatMessage"
 
 
-def test_row_with_an_unknown_message_type_is_not_answered(processor, resql, agent):
+def test_row_with_an_unknown_message_type_is_not_answered(processor, db, agent):
     # Only stored enum values map back; the envelope spelling is not a stored value
-    resql.answers["update-stale-dmr-incoming-messages-failed"] = [
-        stale_row(messageType="ChatMessage")
-    ]
+    db.answers["messages/stale"] = [stale_row(messageType="ChatMessage")]
 
     processor.sweep_stale()
 
     assert agent.sent == []
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "SKIPPED"
+    assert db.last("messages/response-status")["responseStatus"] == "SKIPPED"
 
 
 def test_unanswered_resend_failure_stays_pending_until_the_last_round(
-    processor, resql, agent, sleeps
+    processor, db, agent, sleeps
 ):
     agent.answer = (False, "HTTP 503: down", True)
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [
-        unanswered_row(responseAttempts=2)
-    ]
+    db.answers["messages/unanswered"] = [unanswered_row(responseAttempts=2)]
     processor.sweep_unanswered()
     assert len(agent.sent) == 1 and sleeps == []
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "PENDING"
+    assert db.last("messages/response-status")["responseStatus"] == "PENDING"
 
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [
-        unanswered_row(responseAttempts=4)
-    ]
+    db.answers["messages/unanswered"] = [unanswered_row(responseAttempts=4)]
     processor.sweep_unanswered()
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "FAILED"
+    assert db.last("messages/response-status")["responseStatus"] == "FAILED"
 
 
-def test_unanswered_row_still_being_processed_is_left_alone(processor, resql, agent):
+def test_unanswered_row_still_being_processed_is_left_alone(processor, db, agent):
     row = unanswered_row()
     processor._claim(row["messageId"])
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [row]
+    db.answers["messages/unanswered"] = [row]
 
     assert processor.sweep_unanswered() == 0
     assert agent.sent == []
-    assert resql.params("update-dmr-response-status") == []
+    assert db.params("messages/response-status") == []
 
 
-def test_unanswered_row_without_a_usable_chat_is_skipped(processor, resql, agent):
-    resql.answers["update-unanswered-dmr-incoming-messages"] = [
-        unanswered_row(chatId=None)
-    ]
+def test_unanswered_row_without_a_usable_chat_is_skipped(processor, db, agent):
+    db.answers["messages/unanswered"] = [unanswered_row(chatId=None)]
 
     processor.sweep_unanswered()
 
     assert agent.sent == []
-    assert resql.last("update-dmr-response-status")["responseStatus"] == "SKIPPED"
+    assert db.last("messages/response-status")["responseStatus"] == "SKIPPED"
 
 
-def test_unanswered_sweep_survives_resql_errors(processor, resql):
-    resql.answers["update-unanswered-dmr-incoming-messages"] = ResqlError("down")
+def test_unanswered_sweep_survives_resql_errors(processor, db):
+    db.answers["messages/unanswered"] = DbError("down")
 
     assert processor.sweep_unanswered() == 0
 
 
-def test_sweep_runs_both_passes(processor, resql):
+def test_sweep_runs_both_passes(processor, db):
     processor.sweep()
 
-    queries = [query for query, _ in resql.calls]
+    queries = [query for query, _ in db.calls]
     assert queries == [
-        "update-stale-dmr-incoming-messages-failed",
-        "update-unanswered-dmr-incoming-messages",
+        "messages/stale",
+        "messages/unanswered",
     ]
 
 
-def test_one_failing_row_does_not_stop_the_others(processor, resql, agent):
+def test_one_failing_row_does_not_stop_the_others(processor, db, agent):
     rows = [stale_row(), stale_row()]
-    resql.answers["update-stale-dmr-incoming-messages-failed"] = rows
+    db.answers["messages/stale"] = rows
     calls = {"n": 0}
 
     def flaky(params):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise ResqlError("resql timed out")
+            raise DbError("db timed out")
         return [{"messageId": params["messageId"]}]
 
-    resql.answers["update-dmr-response-status"] = flaky
+    db.answers["messages/response-status"] = flaky
 
     assert processor.sweep_stale() == 2
     assert len(agent.sent) == 2

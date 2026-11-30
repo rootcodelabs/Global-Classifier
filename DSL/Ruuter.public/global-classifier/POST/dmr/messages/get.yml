@@ -1,0 +1,39 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "One DMR message row, without content. For the duplicate check and GET /dmr/messages/{id}"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: messageId
+        type: string
+        description: "DMR envelope id (UUID)"
+
+getDmrIncomingMessage:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/get-dmr-incoming-message"
+    body:
+      messageId: ${incoming.body.messageId}
+  result: getResult
+  error: returnDatabaseError
+  next: checkGetResult
+
+checkGetResult:
+  switch:
+    - condition: ${200 <= getResult.response.statusCodeValue && getResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${getResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not read the DMR message"
+  next: end

@@ -38,10 +38,12 @@ Edit the staging `constants.ini`, section `[DSL]`:
 ```ini
 GLOBAL_CLASSIFIER_DMR_AGENT=http://gc-dmr-agent:8077
 GLOBAL_CLASSIFIER_DMR_AGENT_ID=<the GC's CentOps clientId>
+GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN=<a random secret, e.g. from: openssl rand -hex 32>
 ```
 - `GLOBAL_CLASSIFIER_DMR_AGENT` must point to the agent's **service name and port** (step 6).
 - `GLOBAL_CLASSIFIER_DMR_AGENT_ID` is empty in the repo on purpose. Set it in staging. While it's empty, the loop guard (which skips messages from the GC itself) is off, and the service logs `GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty` at WARNING when it starts. If the value isn't a UUID (for example the placeholder above, left in), the service refuses to start with `... is not a UUID`.
-- Check that `GLOBAL_CLASSIFIER_RESQL` and `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` are already correct. The service uses both.
+- `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` protects the `/dmr` Ruuter DSLs. Their `.guard` answers `401` unless the request carries this value in the `x-dmr-service-token` header, and the service sends it on every database call. **Replace the repo's `dmr-service-dev-token`**: anyone who knows it can read and change `dmr_incoming_messages` through ruuter-public. The service and Ruuter public must read the **same** `constants.ini`. With an empty value the service refuses to start, and the guard rejects every call. With a different value in each, every insert fails with `database call messages/insert returned HTTP 401` and DMR keeps redelivering. Ruuter prints the guard, token included, in its `Loaded Guards` line at startup, so treat the Ruuter log as sensitive, or rotate the token if that log is shared.
+- Check that `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` is already correct. The service reaches the database and `/chats/classify` through it. `GLOBAL_CLASSIFIER_RESQL` is used by Ruuter, not by the service.
 ---
 ## 3. Run the database migration
 The migration creates the `dmr_incoming_messages` table and its enum types (Liquibase changelog `global-classifier-script-v28-dmr-incoming-messages.sql`).
@@ -56,14 +58,29 @@ Check that the table exists:
 SELECT count(*) FROM public.dmr_incoming_messages;
 ```
 ---
-## 4. Deploy the Resql queries and the Ruuter change
+## 4. Deploy the Resql queries and the Ruuter DSLs
 Deploy the latest `DSL/` folder:
-- `DSL/Resql/global-classifier/POST/*dmr*.sql`: the six new queries.
+- `DSL/Resql/global-classifier/POST/*dmr*.sql`: the six DMR queries. If staging already has an earlier version, note that `update-dmr-incoming-message.sql` changed: `senderKnown` is now a string (`"true"`, `"false"` or `""`), stored with `NULLIF(:senderKnown, '')::boolean`.
+- `DSL/Ruuter.public/global-classifier/POST/dmr/`: the seven DSLs the service uses for the database, and their `.guard` (the service token, step 2). The service never calls Resql directly.
 - `DSL/Ruuter.public/global-classifier/POST/chats/classify.yml`: with no production model, it now returns `503` instead of `500`.
-Restart both so they load the new files:
+
+Deploy these together with the service image from the same commit (step 5). The service calls the `/dmr` DSLs and sends `senderKnown` as a string, so an older service won't work with these files, and this service won't work with older ones.
+
+Restart both so they load the new files (Ruuter reads the guard and `constants.ini` at startup):
 ```bash
 docker compose restart resql ruuter-public
 ```
+Then check the guard and one of the DSLs from the staging host (`docker-compose.yml` publishes Ruuter public on port `8086`; the Ruuter image has no `curl`). Without the token the answer is `401 {"response":"unauthorized"}`. With it, an unknown id answers `200 {"response":[]}`:
+```bash
+# without the token: 401
+curl -s -X POST http://localhost:8086/global-classifier/dmr/messages/get \
+  -H "Content-Type: application/json" -d '{"messageId":"00000000-0000-4000-8000-000000000000"}'
+# with the token: 200 {"response":[]}
+curl -s -X POST http://localhost:8086/global-classifier/dmr/messages/get \
+  -H "Content-Type: application/json" -H "x-dmr-service-token: <GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN>" \
+  -d '{"messageId":"00000000-0000-4000-8000-000000000000"}'
+```
+A `200` without the token means Ruuter didn't load the guard: check that `POST/dmr/.guard` was deployed, and restart ruuter-public.
 ---
 ## 5. Deploy `dmr-incoming-service`
 The service is already defined in `docker-compose.yml`:
@@ -73,7 +90,7 @@ docker compose up -d --build dmr-incoming-service
 Keep these as they are:
 - **No published port.** `/dmr/incoming` has no authentication and trusts `senderId`. Only `gc-dmr-agent` may reach it, over `bykstack`.
 - **One worker.** The `Dockerfile` already runs `--workers 1`. The sweeper and the duplicate guard live in the process, so don't scale it beyond **one replica**.
-- **`constants.ini` mounted** at `/app/constants.ini` (read-only).
+- **`constants.ini` mounted** at `/app/constants.ini` (read-only). It must be the **same file** Ruuter public reads, so both have the same `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN`.
 - **`restart: unless-stopped`**.
 
 The defaults below are fine for staging. Change them only if you need to:
@@ -82,6 +99,7 @@ The defaults below are fine for staging. Change them only if you need to:
 |---|---|
 | `DMR_STALE_AFTER_SECONDS` | `300` |
 | `DMR_SWEEP_INTERVAL_SECONDS` | `60` |
+| `DMR_DB_TIMEOUT` | `5` s per database call (Ruuter, then Resql) |
 | `DMR_CLASSIFY_TIMEOUT` | `30` s |
 | `DMR_AGENT_TIMEOUT` | `10` s |
 | `DMR_AGENT_SEND_ATTEMPTS` | `3` |
@@ -129,6 +147,7 @@ Check these:
 These settings affect the existing classify flow too, not only DMR.
 
 - [ ] **DataMapper rate limit.** `data-mapper` allows **30 requests a minute per client IP** by default, and all of Ruuter counts as one IP. Each classification makes one DataMapper call, so 30 a minute is the cap. Set `RATE_LIMIT_PER_MINUTE` on `data-mapper` to match the traffic you expect.
+- [ ] **Ruuter public capacity.** Every database call of the service now goes through ruuter-public, including the insert before the ack, which DMR waits at most 2 s for. ruuter-public also runs every `/chats/classify`. With the compose limit of `cpus: "0.5"`, a local burst of 50 messages from 50 agencies raised the slowest ack from 0.2 s (direct Resql) to 1.5 s. Give ruuter-public more CPU in staging, and watch the ack time (step 8) under real traffic.
 - [ ] **Ruuter logging the question.** Ruuter's `HttpHelper` logs every POST body at INFO (`REQUEST BODY: ...`), and that includes the question sent to `/chats/classify`. Lower that logger's level in the Ruuter configuration. `dmr-incoming-service` itself never logs message content.
 
 ---
@@ -172,6 +191,9 @@ Common problems:
 | What you see | Likely cause |
 |---|---|
 | Nothing in the `dmr-incoming-service` logs | The agent's `OUTGOING_MESSAGE_ENDPOINT` is wrong, the agent isn't connected, or the containers aren't on the same network |
+| `dmr-incoming-service` keeps restarting, log says `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN in constants.ini is empty` | Set the token (step 2) |
+| `DMR message ... not recorded, DMR will redeliver: database call messages/insert returned HTTP 401` | The service's token doesn't match the one Ruuter public loaded. Both must read the same `constants.ini`; restart ruuter-public after changing it. |
+| `... not recorded ...` with `HTTP 500` or `timed out` | Ruuter public or Resql is down or slow, the `/dmr` DSLs aren't deployed, or the migration (step 3) didn't run |
 | `FAILED` "classify returned HTTP 503" | No production model is deployed |
 | `FAILED` "classify returned HTTP 500" | Triton is down, or DataMapper is rate limiting (`429` in the `data-mapper` logs) |
 | `responseStatus: FAILED` "HTTP 400: ..." | The agent rejected the payload. Check that the agent version matches the expected DTO. |
@@ -190,7 +212,9 @@ Alert on these ERROR log lines from `dmr-incoming-service`:
 |---|---|
 | `stale DMR message ... marked FAILED` | A message was acked but never processed (for example, the service crashed). The sender got a `failed` result. |
 | `... FAILED for good` | A result couldn't be delivered after every retry |
-| `DMR sweeper failed` / `could not check for ...` | The sweeper can't reach Resql |
+| `DMR sweeper failed` / `could not check for ...` | The sweeper's database call failed: Ruuter public or Resql is down, or a `/dmr/messages/*` DSL is missing |
+| `database call ... returned HTTP 401` | The service token doesn't match the one Ruuter public loaded. Check that both read the same `constants.ini`, and restart ruuter-public after changing it. |
+| `database call ... returned an unexpected body` | A `/dmr` DSL answered 200 without a list of rows, so its version doesn't match the service's |
 
 Watch these WARNING lines too:
 
@@ -200,6 +224,7 @@ Watch these WARNING lines too:
 | `DMR message ... waited Ns in the queue` | A message was answered `failed` without classifying, because it waited too long. Its row has `error_reason = 'waited too long in the queue'`. |
 | `the queue-wait limit is off` (at startup) | `DMR_STALE_AFTER_SECONDS` is too short for the timeouts. Fine for a quick test, not for staging. |
 | `GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty` (at startup) | The loop guard is off. Set the ID (step 2). |
+| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN is the repo's development value` (at startup) | Anyone who knows the repo's token can call the `/dmr` DSLs. Set a random secret (step 2). |
 
 A query for a dashboard:
 
@@ -226,5 +251,7 @@ Decide how long to keep rows in `dmr_incoming_messages`. The table holds chat ID
    - `global-classifier-dmr-incoming-messages-enums`: `DROP TYPE` for `dmr_response_status`, `dmr_result_status`, `dmr_message_status` and `dmr_message_type`.
 
    With Liquibase that's `rollback-count 2`, if v28 is the last migration applied. Dropping the objects by hand also needs their two rows removed from `databasechangelog`, or a later `update` won't create them again.
+
+To go back to an **earlier version of the service** instead, roll back its image and the `DSL/` files from step 4 together. An older service doesn't use the `/dmr` DSLs and sends `senderKnown` as a boolean, which the current `update-dmr-incoming-message.sql` rejects, so every result would fail to be recorded.
 
 The `classify.yml` change is safe to keep. It only changes the error code from `500` to `503` when there's no production model.

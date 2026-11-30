@@ -1,0 +1,63 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Record an incoming DMR message before the ack. Returns the new row, or no rows when the message id was already recorded"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: messageId
+        type: string
+        description: "DMR envelope id (UUID)"
+      - field: senderId
+        type: string
+        description: "Sending agency id (UUID)"
+      - field: recipientId
+        type: string
+        description: "Recipient id (UUID), or empty"
+      - field: chatId
+        type: string
+        description: "Chat id (UUID), or empty"
+      - field: chatCreatedAt
+        type: string
+        description: "Chat created timestamp as the sender wrote it, or empty"
+      - field: messageType
+        type: string
+        description: "dmr_message_type value, or empty"
+      - field: sentAt
+        type: string
+        description: "Envelope timestamp (ISO 8601), or empty"
+
+insertDmrIncomingMessage:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/insert-dmr-incoming-message"
+    body:
+      messageId: ${incoming.body.messageId}
+      senderId: ${incoming.body.senderId}
+      recipientId: ${incoming.body.recipientId}
+      chatId: ${incoming.body.chatId}
+      chatCreatedAt: ${incoming.body.chatCreatedAt}
+      messageType: ${incoming.body.messageType}
+      sentAt: ${incoming.body.sentAt}
+  result: insertResult
+  error: returnDatabaseError
+  next: checkInsertResult
+
+checkInsertResult:
+  switch:
+    - condition: ${200 <= insertResult.response.statusCodeValue && insertResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${insertResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not record the DMR message"
+  next: end

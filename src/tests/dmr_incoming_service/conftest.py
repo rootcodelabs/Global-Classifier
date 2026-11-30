@@ -19,12 +19,12 @@ for path in (SRC_DIR, TESTS_DIR):
 os.environ.setdefault("CONSTANTS_FILE", str(REPO_DIR / "constants.ini"))
 
 from dmr_incoming_service.processor import Processor  # noqa: E402
-from dmr_test_helpers import GC_ID, FakeAgent, FakeClassifier, FakeResql  # noqa: E402
+from dmr_test_helpers import GC_ID, FakeAgent, FakeClassifier, FakeDb  # noqa: E402
 
 
 @pytest.fixture
-def resql():
-    return FakeResql()
+def db():
+    return FakeDb()
 
 
 @pytest.fixture
@@ -44,9 +44,9 @@ def sleeps():
 
 
 @pytest.fixture
-def processor(resql, classifier, agent, sleeps):
+def processor(db, classifier, agent, sleeps):
     return Processor(
-        resql,
+        db,
         classifier,
         agent,
         gc_agent_id=GC_ID,

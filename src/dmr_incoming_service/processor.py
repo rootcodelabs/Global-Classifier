@@ -13,9 +13,9 @@ from datetime import datetime, timezone
 
 from dmr_incoming_service.clients import (
     ClassifyClient,
+    DbClient,
+    DbError,
     DmrAgentClient,
-    ResqlClient,
-    ResqlError,
 )
 
 logger = logging.getLogger("dmr_incoming_service")
@@ -57,13 +57,15 @@ CLASSIFIER_OUT_OF_DISTRIBUTION = "out_of_distribution"
 # error_reason of a message not classified because it waited too long in the process pool's queue
 QUEUE_TIMEOUT_REASON = "waited too long in the queue"
 
-Q_INSERT = "insert-dmr-incoming-message"
-Q_UPDATE = "update-dmr-incoming-message"
-Q_RESPONSE = "update-dmr-response-status"
-Q_STALE = "update-stale-dmr-incoming-messages-failed"
-Q_UNANSWERED = "update-unanswered-dmr-incoming-messages"
-Q_GET = "get-dmr-incoming-message"
-Q_GET_AGENCY = "get-agency"
+# Ruuter DSLs under {RUUTER_PUBLIC}/dmr (DSL/Ruuter.public/global-classifier/POST/dmr/), each
+# running the Resql query named in the comment
+Q_INSERT = "messages/insert"  # insert-dmr-incoming-message
+Q_UPDATE = "messages/update"  # update-dmr-incoming-message
+Q_RESPONSE = "messages/response-status"  # update-dmr-response-status
+Q_STALE = "messages/stale"  # update-stale-dmr-incoming-messages-failed
+Q_UNANSWERED = "messages/unanswered"  # update-unanswered-dmr-incoming-messages
+Q_GET = "messages/get"  # get-dmr-incoming-message
+Q_GET_AGENCY = "agencies/get"  # get-agency
 
 # Only the canonical 8-4-4-4-12 form, which both Postgres' uuid type and the agent's @IsUUID()
 # accept. uuid.UUID() is looser (it ignores stray hyphens, underscores and whitespace), and an
@@ -253,7 +255,7 @@ def build_envelope(
 class Processor:
     def __init__(
         self,
-        resql: ResqlClient,
+        db: DbClient,
         classifier: ClassifyClient,
         agent: DmrAgentClient,
         gc_agent_id: str,
@@ -266,7 +268,7 @@ class Processor:
         sleep=time.sleep,
         clock=time.monotonic,
     ):
-        self.resql = resql
+        self.db = db
         self.classifier = classifier
         self.agent = agent
         self.gc_agent_id = (gc_agent_id or "").strip().lower()
@@ -324,7 +326,7 @@ class Processor:
             # The uuid and enum columns get NULL for a value they can't hold, so a malformed
             # envelope is still recorded (and rejected in process()) instead of failing the
             # insert on every redelivery.
-            rows = self.resql.call(
+            rows = self.db.call(
                 Q_INSERT,
                 {
                     "messageId": message_id,
@@ -336,7 +338,7 @@ class Processor:
                     "sentAt": parse_timestamp(envelope.get("timestamp")),
                 },
             )
-        except ResqlError as error:
+        except DbError as error:
             logger.error(
                 "DMR message %s not recorded, DMR will redeliver: %s", message_id, error
             )
@@ -405,7 +407,7 @@ class Processor:
         """
         try:
             row = self.get_status(message_id)
-        except ResqlError as error:
+        except DbError as error:
             logger.error(
                 "DMR message %s: duplicate check failed: %s", message_id, error
             )
@@ -543,8 +545,8 @@ class Processor:
 
     def _sender_known(self, sender_id: str) -> bool:
         try:
-            return bool(self.resql.call(Q_GET_AGENCY, {"agencyId": sender_id}))
-        except ResqlError:
+            return bool(self.db.call(Q_GET_AGENCY, {"agencyId": sender_id}))
+        except DbError:
             return False
 
     def _record(
@@ -560,13 +562,15 @@ class Processor:
         """Closes a RECEIVED row. False when the row was no longer RECEIVED (the sweeper got it)."""
         confidence = _confidence(top)
         agency_id = str(top.get("agency_id", "")) if top else ""
-        rows = self.resql.call(
+        # The DSL can't pass None (Ruuter rejects it as missing): "" is stored as NULL
+        known = "" if sender_known is None else str(sender_known).lower()
+        rows = self.db.call(
             Q_UPDATE,
             {
                 "messageId": job.message_id,
                 "status": status,
                 "errorReason": reason,
-                "senderKnown": sender_known,
+                "senderKnown": known,
                 "resultStatus": result_status,
                 # top_agency_id is a uuid column; an out-of-distribution id like "0" is stored as NULL
                 "topAgencyId": agency_id if is_uuid(agency_id) else "",
@@ -642,7 +646,7 @@ class Processor:
         return False, "not sent", True  # unreachable: tries >= 1
 
     def _response_status(self, job: Job, status: str, reason: str) -> None:
-        self.resql.call(
+        self.db.call(
             Q_RESPONSE,
             {
                 "messageId": job.message_id,
@@ -664,10 +668,8 @@ class Processor:
         process() and the sweeper never both send a result.
         """
         try:
-            rows = self.resql.call(
-                Q_STALE, {"olderThanSeconds": self.stale_after_seconds}
-            )
-        except ResqlError as error:
+            rows = self.db.call(Q_STALE, {"olderThanSeconds": self.stale_after_seconds})
+        except DbError as error:
             logger.error("DMR sweeper could not check for stale messages: %s", error)
             return 0
         for row in rows:
@@ -708,10 +710,10 @@ class Processor:
         same envelope id as the first try.
         """
         try:
-            rows = self.resql.call(
+            rows = self.db.call(
                 Q_UNANSWERED, {"olderThanSeconds": self.resend_after_seconds}
             )
-        except ResqlError as error:
+        except DbError as error:
             logger.error("DMR sweeper could not check for unsent results: %s", error)
             return 0
         sent = 0
@@ -762,8 +764,8 @@ class Processor:
     # ---- status
 
     def get_status(self, message_id: str) -> dict | None:
-        """The row for GET /dmr/messages/{id}. Raises ResqlError when Resql fails."""
+        """The row for GET /dmr/messages/{id}. Raises DbError when the database call fails."""
         if not is_uuid(message_id):
             return None
-        rows = self.resql.call(Q_GET, {"messageId": message_id})
+        rows = self.db.call(Q_GET, {"messageId": message_id})
         return rows[0] if rows else None

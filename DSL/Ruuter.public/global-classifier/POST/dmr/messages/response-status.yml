@@ -1,0 +1,47 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Record how sending the result to the sender went: SENT, SKIPPED, PENDING or FAILED"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: messageId
+        type: string
+        description: "DMR envelope id (UUID)"
+      - field: responseStatus
+        type: string
+        description: "dmr_response_status: SENT, SKIPPED, PENDING or FAILED"
+      - field: responseError
+        type: string
+        description: "Why sending failed or was skipped, or empty"
+
+updateDmrResponseStatus:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/update-dmr-response-status"
+    body:
+      messageId: ${incoming.body.messageId}
+      responseStatus: ${incoming.body.responseStatus}
+      responseError: ${incoming.body.responseError}
+  result: responseStatusResult
+  error: returnDatabaseError
+  next: checkResponseStatusResult
+
+checkResponseStatusResult:
+  switch:
+    - condition: ${200 <= responseStatusResult.response.statusCodeValue && responseStatusResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${responseStatusResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not record the DMR response status"
+  next: end

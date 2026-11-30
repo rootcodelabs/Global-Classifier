@@ -20,6 +20,23 @@ def parse_gc_agent_id(value: str) -> str:
     return value
 
 
+# The repo's constants.ini value, for local stacks only. app.py warns when it is still in use.
+DEV_SERVICE_TOKEN = "dmr-service-dev-token"
+
+
+def parse_service_token(value: str) -> str:
+    """GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN, checked. The guard of the /dmr DSLs rejects every call
+    without it, so with an empty value every insert would fail and DMR would redeliver forever:
+    stop the service instead."""
+    value = (value or "").strip()
+    if not value:
+        raise RuntimeError(
+            "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN in constants.ini is empty. Set it to the same "
+            "secret Ruuter public reads; the /dmr DSLs' guard rejects calls without it."
+        )
+    return value
+
+
 def queue_wait_limit(stale_after_seconds: float, record_within_seconds: float):
     """The longest a message may wait in the queue and still be classified: the stale limit minus
     the time a job needs to record its result. None (no limit) when that isn't positive: every
@@ -36,8 +53,12 @@ if not _config.read(_CONSTANTS_FILE):
     raise RuntimeError(f"Constants file not found: {_CONSTANTS_FILE}")
 _dsl = _config["DSL"]
 
-RESQL_URL = _dsl["GLOBAL_CLASSIFIER_RESQL"].rstrip("/")
-CLASSIFY_URL = f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PUBLIC'].rstrip('/')}/chats/classify"
+_RUUTER_PUBLIC = _dsl["GLOBAL_CLASSIFIER_RUUTER_PUBLIC"].rstrip("/")
+# Database access goes through Ruuter: DSL/Ruuter.public/global-classifier/POST/dmr/
+DB_URL = f"{_RUUTER_PUBLIC}/dmr"
+# Sent on every database call; the DSLs' .guard compares it with the same constants.ini key
+SERVICE_TOKEN = parse_service_token(_dsl.get("GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN", ""))
+CLASSIFY_URL = f"{_RUUTER_PUBLIC}/chats/classify"
 DMR_AGENT_SEND_URL = f"{_dsl['GLOBAL_CLASSIFIER_DMR_AGENT'].rstrip('/')}/v1/messages"
 # The GC's own DMR agent ID (its CentOps clientId), used by the loop guard
 GC_AGENT_ID = parse_gc_agent_id(_dsl["GLOBAL_CLASSIFIER_DMR_AGENT_ID"])
@@ -48,9 +69,10 @@ def _env_float(name: str, default: float) -> float:
     return float(value) if value else default
 
 
-# Longer than DMR's 2 s ack timeout on purpose: a slow insert that succeeds is still processed,
-# and DMR's redelivery hits the dedupe. A shorter timeout could leave the row RECEIVED.
-RESQL_TIMEOUT = _env_float("DMR_RESQL_TIMEOUT", 5.0)
+# Per database call (Ruuter, then Resql). Longer than DMR's 2 s ack timeout on purpose: a slow
+# insert that succeeds is still processed, and DMR's redelivery hits the dedupe. A shorter
+# timeout could leave the row RECEIVED.
+DB_TIMEOUT = _env_float("DMR_DB_TIMEOUT", 5.0)
 CLASSIFY_TIMEOUT = _env_float("DMR_CLASSIFY_TIMEOUT", 30.0)
 AGENT_TIMEOUT = _env_float("DMR_AGENT_TIMEOUT", 10.0)
 STALE_AFTER_SECONDS = int(_env_float("DMR_STALE_AFTER_SECONDS", 300))
@@ -71,7 +93,7 @@ PROCESS_WORKERS = max(1, int(_env_float("DMR_PROCESS_WORKERS", 8)))
 QUEUE_WARN_AT = max(1, int(_env_float("DMR_QUEUE_WARN_AT", PROCESS_WORKERS * 10)))
 # How long a job takes, at most by its timeouts, from start to recording its result
 # (sender lookup, classify, record)
-RECORD_WITHIN_SECONDS = 2 * RESQL_TIMEOUT + CLASSIFY_TIMEOUT
+RECORD_WITHIN_SECONDS = 2 * DB_TIMEOUT + CLASSIFY_TIMEOUT
 # A message that waited longer than this in the pool's queue is answered 'failed' without being
 # classified: the sweeper would likely close its row before the result is recorded. None: no
 # limit. Not an env variable: it follows from the values above.

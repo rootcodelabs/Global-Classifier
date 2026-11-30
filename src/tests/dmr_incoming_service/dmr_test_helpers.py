@@ -70,24 +70,25 @@ def police_result():
     return ClassifyResult(ok=True, top=top, full=[[copy.deepcopy(top)]])
 
 
-class FakeResql:
+class FakeDb:
     """Records calls. Answers per query from `answers`: a list of rows, a callable or an exception."""
 
     def __init__(self):
         self.calls = []
         self.answers = {
-            "insert-dmr-incoming-message": [
-                {"messageId": "x", "responseMessageId": RESPONSE_ID}
-            ],
-            "update-dmr-incoming-message": [{"messageId": "x"}],
-            "update-dmr-response-status": [{"messageId": "x"}],
-            "get-agency": [{"agencyId": AGENCY_A}],
-            "update-stale-dmr-incoming-messages-failed": [],
-            "update-unanswered-dmr-incoming-messages": [],
-            "get-dmr-incoming-message": [],
+            "messages/insert": [{"messageId": "x", "responseMessageId": RESPONSE_ID}],
+            "messages/update": [{"messageId": "x"}],
+            "messages/response-status": [{"messageId": "x"}],
+            "agencies/get": [{"agencyId": AGENCY_A}],
+            "messages/stale": [],
+            "messages/unanswered": [],
+            "messages/get": [],
         }
 
     def call(self, query, params):
+        # Like the real Ruuter DSLs: their allowlist rejects a None field as missing
+        nones = [key for key, value in params.items() if value is None]
+        assert not nones, f"{query}: None for {nones}, send '' instead"
         self.calls.append((query, params))
         answer = self.answers.get(query, [])
         if isinstance(answer, Exception):

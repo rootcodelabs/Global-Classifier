@@ -120,16 +120,16 @@ def test_no_warning_when_the_id_is_set(monkeypatch, caplog):
 
 
 def test_without_the_id_the_gcs_own_result_is_still_not_answered(
-    resql, classifier, agent, sleeps
+    db, classifier, agent, sleeps
 ):
     # The loop guard is off, but the echo guard rejects the GC's result coming back to it
-    processor = Processor(resql, classifier, agent, gc_agent_id="", sleep=sleeps.append)
+    processor = Processor(db, classifier, agent, gc_agent_id="", sleep=sleeps.append)
     envelope = make_envelope(senderId=GC_ID)
     envelope["payload"]["messages"] = [result_message()]
 
     _, _, job = processor.accept(envelope)
     processor.process(job)
 
-    assert resql.last("update-dmr-incoming-message")["status"] == "REJECTED"
+    assert db.last("messages/update")["status"] == "REJECTED"
     assert classifier.calls == []
     assert agent.sent == []

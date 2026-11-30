@@ -1,0 +1,39 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Sweeper: mark DMR messages stuck in RECEIVED for longer than olderThanSeconds as FAILED, and return them so they can be answered"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+  allowlist:
+    body:
+      - field: olderThanSeconds
+        type: number
+        description: "Seconds since the message was received"
+
+updateStaleDmrIncomingMessages:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/update-stale-dmr-incoming-messages-failed"
+    body:
+      olderThanSeconds: ${incoming.body.olderThanSeconds}
+  result: staleResult
+  error: returnDatabaseError
+  next: checkStaleResult
+
+checkStaleResult:
+  switch:
+    - condition: ${200 <= staleResult.response.statusCodeValue && staleResult.response.statusCodeValue < 300}
+      next: returnRows
+  next: returnDatabaseError
+
+returnRows:
+  status: 200
+  return: ${staleResult.response.body}
+  next: end
+
+returnDatabaseError:
+  status: 500
+  return: "Could not mark stale DMR messages as failed"
+  next: end
