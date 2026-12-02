@@ -54,9 +54,13 @@ def test_long_tokens_of_allowed_characters_are_accepted(value):
     assert parse_service_token(value) == value
 
 
-@pytest.mark.parametrize("value", ["test", "s3cret", "a" * (SERVICE_TOKEN_MIN_LENGTH - 1)])
+@pytest.mark.parametrize(
+    "value", ["test", "s3cret", "a" * (SERVICE_TOKEN_MIN_LENGTH - 1)]
+)
 def test_short_token_is_refused(value):
-    with pytest.raises(RuntimeError, match=f"shorter than {SERVICE_TOKEN_MIN_LENGTH} characters"):
+    with pytest.raises(
+        RuntimeError, match=f"shorter than {SERVICE_TOKEN_MIN_LENGTH} characters"
+    ):
         parse_service_token(value)
 
 
@@ -78,7 +82,9 @@ def test_short_token_is_refused(value):
 def test_token_with_other_characters_is_refused(bad):
     value = HEX_TOKEN[:20] + bad + HEX_TOKEN[20:]
 
-    with pytest.raises(RuntimeError, match="characters other than letters, digits") as error:
+    with pytest.raises(
+        RuntimeError, match="characters other than letters, digits"
+    ) as error:
         parse_service_token(value)
     # The error ends up in the container log, so it never includes the token itself
     assert HEX_TOKEN[:20] not in str(error.value)
