@@ -2,6 +2,7 @@
 
 import configparser
 import os
+import re
 
 from dmr_incoming_service.processor import is_uuid
 
@@ -10,6 +11,13 @@ from dmr_incoming_service.processor import is_uuid
 # leaves both empty, and each environment sets them.
 GC_AGENT_ID_KEY = "GLOBAL_CLASSIFIER_DMR_AGENT_ID"
 SERVICE_TOKEN_KEY = "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN"
+
+# The guard has no rate limit, so a short token could be guessed. 32 characters is the floor;
+# `openssl rand -hex 32` gives 64.
+SERVICE_TOKEN_MIN_LENGTH = 32
+# Ruuter pastes the token into the guard's expression inside '...' quotes. A quote, backslash,
+# $, { or } in it would break the expression or change what it checks, so only these are allowed.
+_SERVICE_TOKEN_CHARS = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def parse_gc_agent_id(value: str) -> str:
@@ -29,12 +37,27 @@ def parse_gc_agent_id(value: str) -> str:
 def parse_service_token(value: str) -> str:
     """GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN, checked. The guard of the /dmr DSLs rejects every call
     without it, so with an empty value every insert would fail and DMR would redeliver forever:
-    stop the service instead. The repo leaves it empty, so every stack must set it."""
+    stop the service instead. The repo leaves it empty, so every stack must set it.
+
+    A token that is too short, or has characters that break the guard's expression, also stops
+    the service. The errors never include the value: it would end up in the container log.
+    """
     value = (value or "").strip()
     if not value:
         raise RuntimeError(
             f"{SERVICE_TOKEN_KEY} in constants.ini is empty. Set it to the same "
             "secret Ruuter public reads; the /dmr DSLs' guard rejects calls without it."
+        )
+    if not _SERVICE_TOKEN_CHARS.fullmatch(value):
+        raise RuntimeError(
+            f"{SERVICE_TOKEN_KEY} in constants.ini has characters other than letters, digits, "
+            "'-' and '_'. Ruuter pastes it into the guard's expression, where others can break "
+            "it. Generate one with: openssl rand -hex 32"
+        )
+    if len(value) < SERVICE_TOKEN_MIN_LENGTH:
+        raise RuntimeError(
+            f"{SERVICE_TOKEN_KEY} in constants.ini is shorter than {SERVICE_TOKEN_MIN_LENGTH} "
+            "characters, short enough to guess. Generate one with: openssl rand -hex 32"
         )
     return value
 

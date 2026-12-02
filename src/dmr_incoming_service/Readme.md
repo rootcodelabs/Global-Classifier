@@ -376,7 +376,7 @@ From `constants.ini` (mounted at `/app/constants.ini`, section `[DSL]`):
 | `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` | The database DSLs (`/dmr/...`) and `/chats/classify` |
 | `GLOBAL_CLASSIFIER_DMR_AGENT` | The GC's DMR agent, for example `http://gc-dmr-agent:8077`. `/v1/messages` is appended. |
 | `GLOBAL_CLASSIFIER_DMR_AGENT_ID` | The GC's agent ID (its CentOps `clientId`), used by the loop guard. **Set it per environment**: the repo leaves it empty. While it's empty, the loop guard never matches, and a WARNING is logged at startup. A value that isn't a UUID (a typo, a placeholder) stops the service from starting. |
-| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/dmr` DSLs' guard requires. Ruuter public reads the same key from the same file. **Set it in every environment, local stacks included** (for example `openssl rand -hex 32`): the repo leaves it empty, and while it's empty the service refuses to start and the guard rejects every `/dmr` call. |
+| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/dmr` DSLs' guard requires. Ruuter public reads the same key from the same file. **Set it in every environment, local stacks included**, with `openssl rand -hex 32`: the repo leaves it empty, and while it's empty the service refuses to start and the guard rejects every `/dmr` call. The service also refuses a token shorter than 32 characters or with characters other than letters, digits, `-` and `_`. To change it, see [STAGING_SETUP §11](STAGING_SETUP.md#11-rotating-the-service-token). |
 
 From environment variables:
 
@@ -402,7 +402,10 @@ The GC DMR agent needs `OUTGOING_MESSAGE_ENDPOINT=http://dmr-incoming-service:80
 ## 11. Security
 
 - **Keep port 8095 internal.** `/dmr/incoming` has no authentication and trusts `senderId`. Anyone who can reach it can make the GC send a message, as the GC, to any agency. The main compose files don't publish the port.
-- **The `/dmr` database DSLs need the service token.** They are on ruuter-public, which other clients can reach, so their guard requires `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN`. Set a real secret per environment. Ruuter prints its guards, token included, in the `Loaded Guards` line at startup, so treat the Ruuter log as sensitive. Blocking `/dmr/` for external traffic at the ingress as well is still a good idea.
+- **The `/dmr` database DSLs need the service token.** They are on ruuter-public, which other clients can reach, so their guard requires `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN`. Set a real secret per environment. The service checks it at startup: at least 32 characters, only letters, digits, `-` and `_`. The guard has no rate limit, and Ruuter pastes the token into the guard's expression, where a quote or `$` would break it. Blocking `/dmr/` for external traffic at the ingress as well is still a good idea.
+- **The token appears in the Ruuter log.** Ruuter prints its guards, token included, in the `Loaded Guards` line at startup. Restrict who can read the ruuter-public log, don't share it, and run Ruuter at INFO or above, never DEBUG. The token never expires; rotate it if the log was shared ([STAGING_SETUP §11](STAGING_SETUP.md#11-rotating-the-service-token)).
+- **The token only protects the Ruuter door.** Resql has no authentication. If its port can be reached from outside `bykstack`, the DMR queries can be called directly, without the token. Don't publish Resql's port in staging or production.
+- **The token travels in plain HTTP** inside `bykstack`. Anything that can capture traffic on that network can read it, so keep untrusted containers off it.
 - **No content at rest or in logs.** The service never stores or logs message text, and its HTTP clients never log request bodies. Ruuter's `/chats/classify` still logs POST bodies at INFO, so its log level needs to change before real use.
 
 ---

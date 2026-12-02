@@ -38,11 +38,12 @@ Edit the staging `constants.ini`, section `[DSL]`:
 ```ini
 GLOBAL_CLASSIFIER_DMR_AGENT=http://gc-dmr-agent:8077
 GLOBAL_CLASSIFIER_DMR_AGENT_ID=<the GC's CentOps clientId>
-GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN=<a random secret, e.g. from: openssl rand -hex 32>
+GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN=<a random secret from: openssl rand -hex 32>
 ```
 - `GLOBAL_CLASSIFIER_DMR_AGENT` must point to the agent's **service name and port** (step 6).
 - `GLOBAL_CLASSIFIER_DMR_AGENT_ID` is empty in the repo on purpose. Set it in staging. While it's empty, the loop guard (which skips messages from the GC itself) is off, and the service logs `GLOBAL_CLASSIFIER_DMR_AGENT_ID is empty` at WARNING when it starts. If the value isn't a UUID (for example the placeholder above, left in), the service refuses to start with `... is not a UUID`.
-- `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` protects the `/dmr` Ruuter DSLs. Their `.guard` answers `401` unless the request carries this value in the `x-dmr-service-token` header, and the service sends it on every database call. **It's empty in the repo: set a random secret**. Anyone who knows it can read and change `dmr_incoming_messages` through ruuter-public. The service and Ruuter public must read the **same** `constants.ini`. With an empty value the service refuses to start, and the guard rejects every call. With a different value in each, every insert fails with `database call messages/insert returned HTTP 401` and DMR keeps redelivering. Ruuter prints the guard, token included, in its `Loaded Guards` line at startup, so treat the Ruuter log as sensitive, or rotate the token if that log is shared.
+- `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` protects the `/dmr` Ruuter DSLs. Their `.guard` answers `401` unless the request carries this value in the `x-dmr-service-token` header, and the service sends it on every database call. **It's empty in the repo: set a random secret**. Anyone who knows it can read and change `dmr_incoming_messages` through ruuter-public. The service and Ruuter public must read the **same** `constants.ini`. With an empty value the service refuses to start, and the guard rejects every call. The service also refuses to start if the token is shorter than 32 characters or has characters other than letters, digits, `-` and `_`: the guard has no rate limit, and Ruuter pastes the token into the guard's expression, where a quote or `$` would break it. `openssl rand -hex 32` always passes. With a different value in each, every insert fails with `database call messages/insert returned HTTP 401` and DMR keeps redelivering.
+- **The token appears in the Ruuter log.** Ruuter prints the guard, token included, in its `Loaded Guards` line at startup. Treat the ruuter-public log as sensitive: restrict who can read it, and don't paste it into tickets or chats. Run ruuter-public at INFO or above in staging and production, never DEBUG. If the log was shared, rotate the token ([step 11](#11-rotating-the-service-token)).
 - Check that `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` is already correct. The service reaches the database and `/chats/classify` through it. `GLOBAL_CLASSIFIER_RESQL` is used by Ruuter, not by the service.
 - The service and Ruuter read `constants.ini` only at startup. If you change it later, restart both: `docker compose restart ruuter-public dmr-incoming-service`.
 ---
@@ -195,6 +196,7 @@ Common problems:
 |---|---|
 | Nothing in the `dmr-incoming-service` logs | The agent's `OUTGOING_MESSAGE_ENDPOINT` is wrong, the agent isn't connected, or the containers aren't on the same network |
 | `dmr-incoming-service` keeps restarting, log says `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN in constants.ini is empty` | Set the token (step 2) |
+| `dmr-incoming-service` keeps restarting, log says `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN ... is shorter than 32 characters` or `... has characters other than ...` | Replace the token with one from `openssl rand -hex 32` ([step 11](#11-rotating-the-service-token)) |
 | `DMR message ... not recorded, DMR will redeliver: database call messages/insert returned HTTP 401` | The service's token doesn't match the one Ruuter public loaded. Both must read the same `constants.ini`; restart ruuter-public after changing it. |
 | `... not recorded ...` with `HTTP 500` or `timed out` | Ruuter public or Resql is down or slow, the `/dmr` DSLs aren't deployed, or the migration (step 3) didn't run |
 | `FAILED` "classify returned HTTP 503" | No production model is deployed |
@@ -257,3 +259,38 @@ Decide how long to keep rows in `dmr_incoming_messages`. The table holds chat ID
 To go back to an **earlier version of the service** instead, roll back its image and the `DSL/` files from step 4 together. An older service doesn't use the `/dmr` DSLs and sends `senderKnown` as a boolean, which the current `update-dmr-incoming-message.sql` rejects, so every result would fail to be recorded.
 
 The `classify.yml` change is safe to keep. It only changes the error code from `500` to `503` when there's no production model.
+
+---
+
+## 11. Rotating the service token
+
+`GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` never expires. Rotate it when a ruuter-public log was shared (the `Loaded Guards` line contains it), when `constants.ini` was exposed, when someone who knew it leaves, or on your team's regular schedule.
+
+The service and Ruuter public read `constants.ini` only at startup, and both must have the same value. Between the two restarts, database calls get `401`. DMR then gets a `500` on its ack and redelivers, and the duplicate check skips anything already recorded, so no message is lost. Keep that window short.
+
+1. Generate a new token:
+   ```bash
+   openssl rand -hex 32
+   ```
+2. Replace the value of `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` in the staging `constants.ini` (the one file that ruuter-public and dmr-incoming-service both mount).
+3. Restart Ruuter public first, then the service:
+   ```bash
+   docker compose restart ruuter-public
+   # wait until `docker logs ruuter-public` shows `Started RuuterApplication` (about 30–40 s)
+   docker compose restart dmr-incoming-service
+   ```
+4. Check that the **old** token is refused and the new one works:
+   ```bash
+   # old token: 401
+   curl -s -X POST http://localhost:8086/global-classifier/dmr/messages/get \
+     -H "Content-Type: application/json" -H "x-dmr-service-token: <old token>" \
+     -d '{"messageId":"00000000-0000-4000-8000-000000000000"}'
+   # new token: 200 {"response":[]}
+   curl -s -X POST http://localhost:8086/global-classifier/dmr/messages/get \
+     -H "Content-Type: application/json" -H "x-dmr-service-token: <new token>" \
+     -d '{"messageId":"00000000-0000-4000-8000-000000000000"}'
+   ```
+5. Check `docker logs dmr-incoming-service` for `returned HTTP 401`. If it's there, the service read a different `constants.ini` than Ruuter public, or it wasn't restarted.
+6. Remove the old token from your shell history and anywhere you noted it.
+
+The service token protects only the Ruuter door. Resql has no authentication, so if its port (`8082` in `docker-compose.yml`) can be reached from outside `bykstack`, the DMR queries can be called directly without any token. Make sure staging and production don't publish it.

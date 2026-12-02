@@ -14,13 +14,19 @@ import pytest
 from dmr_incoming_service import app as app_module
 from dmr_incoming_service import settings
 from dmr_incoming_service.clients import SERVICE_TOKEN_HEADER
-from dmr_incoming_service.settings import SERVICE_TOKEN_KEY, parse_service_token
+from dmr_incoming_service.settings import (
+    SERVICE_TOKEN_KEY,
+    SERVICE_TOKEN_MIN_LENGTH,
+    parse_service_token,
+)
 
 SRC_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = SRC_DIR.parent
 REPO_CONSTANTS = REPO_DIR / "constants.ini"
 GUARD = REPO_DIR / "DSL/Ruuter.public/global-classifier/POST/dmr/.guard"
 TOKEN_KEY = SERVICE_TOKEN_KEY
+# What `openssl rand -hex 32` gives: 64 hex characters
+HEX_TOKEN = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
 
 # ---- parse_service_token
@@ -28,12 +34,61 @@ TOKEN_KEY = SERVICE_TOKEN_KEY
 
 @pytest.mark.parametrize("value", ["", "   ", None])
 def test_empty_token_is_refused(value):
-    with pytest.raises(RuntimeError, match="GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN"):
+    with pytest.raises(RuntimeError, match=f"{TOKEN_KEY} in constants.ini is empty"):
         parse_service_token(value)
 
 
 def test_token_is_kept_without_surrounding_spaces():
-    assert parse_service_token("  s3cret  ") == "s3cret"
+    assert parse_service_token(f"  {HEX_TOKEN}  ") == HEX_TOKEN
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        HEX_TOKEN,
+        "a" * SERVICE_TOKEN_MIN_LENGTH,
+        "Base64url_token-with-UPPER-and_lower-0123",
+    ],
+)
+def test_long_tokens_of_allowed_characters_are_accepted(value):
+    assert parse_service_token(value) == value
+
+
+@pytest.mark.parametrize("value", ["test", "s3cret", "a" * (SERVICE_TOKEN_MIN_LENGTH - 1)])
+def test_short_token_is_refused(value):
+    with pytest.raises(RuntimeError, match=f"shorter than {SERVICE_TOKEN_MIN_LENGTH} characters"):
+        parse_service_token(value)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "'",  # would end the guard's '...' string
+        "\\",  # escapes the closing quote
+        "${",  # starts an expression inside the guard
+        "}",
+        "[#",  # Ruuter's constants placeholder
+        " ",  # a space inside the token
+        "+",  # base64 (not base64url) characters
+        "/",
+        "=",
+        "ä",
+    ],
+)
+def test_token_with_other_characters_is_refused(bad):
+    value = HEX_TOKEN[:20] + bad + HEX_TOKEN[20:]
+
+    with pytest.raises(RuntimeError, match="characters other than letters, digits") as error:
+        parse_service_token(value)
+    # The error ends up in the container log, so it never includes the token itself
+    assert HEX_TOKEN[:20] not in str(error.value)
+
+
+def test_short_token_error_does_not_include_the_token():
+    with pytest.raises(RuntimeError) as error:
+        parse_service_token("hunter2hunter2")
+
+    assert "hunter2" not in str(error.value)
 
 
 def import_settings_with(token_line, tmp_path):
@@ -63,9 +118,16 @@ def test_service_does_not_start_without_a_token(token_line, tmp_path):
 
 
 def test_service_starts_with_a_token(tmp_path):
-    result = import_settings_with(f"{TOKEN_KEY}=a-real-secret\n", tmp_path)
+    result = import_settings_with(f"{TOKEN_KEY}={HEX_TOKEN}\n", tmp_path)
 
     assert result.returncode == 0, result.stderr
+
+
+def test_service_does_not_start_with_a_weak_token(tmp_path):
+    result = import_settings_with(f"{TOKEN_KEY}=a-real-secret\n", tmp_path)
+
+    assert result.returncode != 0
+    assert f"{TOKEN_KEY} in constants.ini is shorter than" in result.stderr
 
 
 # ---- the guard, the client and constants.ini agree

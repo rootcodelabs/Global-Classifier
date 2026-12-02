@@ -9,7 +9,8 @@ from dmr_incoming_service.clients import ClassifyResult
 
 REPO_CONSTANTS = Path(__file__).resolve().parents[3] / "constants.ini"
 SERVICE_TOKEN_KEY = "GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN"
-TEST_SERVICE_TOKEN = "test-service-token"
+# Long enough and with only the characters parse_service_token allows
+TEST_SERVICE_TOKEN = "test-service-token-0123456789abcdef"
 
 
 def constants_with(**values):
