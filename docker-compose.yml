@@ -197,23 +197,15 @@ services:
   #     - NODE_ENV=development
   #   restart: always
 
+  # Internal only: reached at http://mlflow:5000 on bykstack, with no host port.
+  # Basic auth is on; credentials and settings come from sidecar.env.
   mlflow:
     build:
       context: ./mlflow
       dockerfile: Dockerfile
     container_name: mlflow
-    ports:
-      - "5001:5000"
     env_file:
       - sidecar.env
-    environment:
-      - MLFLOW_TRACKING_USERNAME=${MLFLOW_TRACKING_USERNAME}
-      - MLFLOW_TRACKING_PASSWORD=${MLFLOW_TRACKING_PASSWORD}
-      - MLFLOW_HOST=${MLFLOW_HOST}
-      - MLFLOW_PORT=${MLFLOW_PORT}
-      - MLFLOW_BACKEND_STORE_URI=${MLFLOW_BACKEND_STORE_URI}
-      - MLFLOW_DEFAULT_ARTIFACT_ROOT=${MLFLOW_DEFAULT_ARTIFACT_ROOT}
-      - MLFLOW_FLASK_SERVER_SECRET_KEY=${MLFLOW_FLASK_SERVER_SECRET_KEY}
     volumes:
       - ./mlflow/mlflow_data:/mlflow/mlflow_data
       - ./mlflow/mlflow_artifacts:/mlflow/mlflow_artifacts
