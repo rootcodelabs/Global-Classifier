@@ -57,7 +57,8 @@ CLASSIFIER_OUT_OF_DISTRIBUTION = "out_of_distribution"
 # error_reason of a message not classified because it waited too long in the process pool's queue
 QUEUE_TIMEOUT_REASON = "waited too long in the queue"
 
-# Ruuter DSLs under {RUUTER_PUBLIC}/dmr (DSL/Ruuter.public/global-classifier/POST/dmr/), each
+# Ruuter DSLs under {RUUTER_PRIVATE}/internal/dmr
+# (DSL/Ruuter.private/global-classifier/POST/internal/dmr/), each
 # running the Resql query named in the comment
 Q_INSERT = "messages/insert"  # insert-dmr-incoming-message
 Q_UPDATE = "messages/update"  # update-dmr-incoming-message

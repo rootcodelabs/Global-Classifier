@@ -1,4 +1,4 @@
-"""HTTP clients for the database (Ruuter's /dmr DSLs), /chats/classify and the GC's own DMR agent.
+"""HTTP clients for the database (Ruuter private's internal/dmr DSLs), /chats/classify and the GC's own DMR agent.
 Classify and agent failures come back as values with a readable reason, so the processor can
 record why something failed. Database failures raise DbError. No client logs request bodies.
 """
@@ -29,12 +29,14 @@ class DbError(Exception):
     500 when Resql fails, the guard 401 on a wrong token), or a body that is not a list of rows."""
 
 
-# Header the guard of the /dmr DSLs checks (DSL/Ruuter.public/global-classifier/POST/dmr/.guard)
+# Header the guard of the internal/dmr DSLs checks
+# (DSL/Ruuter.private/global-classifier/POST/internal/dmr/.guard). Each DSL allowlists it, or Ruuter
+# would drop it before the guard runs.
 SERVICE_TOKEN_HEADER = "x-dmr-service-token"
 
 
 class DbClient:
-    """Database access through Ruuter: each path is a DSL under {RUUTER_PUBLIC}/dmr that runs one
+    """Database access through Ruuter: each path is a DSL under {RUUTER_PRIVATE}/internal/dmr that runs one
     Resql query and returns its rows. Every call carries the service token, which the DSLs' guard
     requires. The DSLs pass every field to Resql and list them all in the allowlist, which Ruuter
     treats as required, so no field may be None: send "" for "no value"."""

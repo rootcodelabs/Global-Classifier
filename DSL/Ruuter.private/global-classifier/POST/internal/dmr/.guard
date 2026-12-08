@@ -1,0 +1,25 @@
+# Service-key guard, deny by default. Replaces the cookie guard of POST/ for everything under
+# POST/internal/dmr/.
+# Caller: dmr-incoming-service, and only it. It is a service with no user session, so it has no cookie
+# to send. These DSLs read and write dmr_incoming_messages, whose rows decide which results the GC sends
+# to which agency.
+# The service sends its own key, GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN, in the x-dmr-service-token header
+# (never in the URL). Every DSL in this folder lists that header in its allowlist: Ruuter drops headers
+# that are not listed before the guard runs. An empty key always fails, so a deployment that forgot to
+# set it is closed, not open. Every branch ends with an explicit status.
+# Other calling services get their own folder under internal/, with their own key and .guard.
+check_service_token:
+  switch:
+    - condition: ${'[#GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN]' !== '' && incoming.headers != null && incoming.headers['x-dmr-service-token'] === '[#GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN]'}
+      next: guard_success
+  next: guard_fail
+
+guard_success:
+  return: "success"
+  status: 200
+  next: end
+
+guard_fail:
+  return: "unauthorized"
+  status: 401
+  next: end

@@ -7,6 +7,10 @@ declaration:
   returns: json
   namespace: global-classifier
   allowlist:
+    headers:
+      - field: x-dmr-service-token
+        type: string
+        description: "Service key of dmr-incoming-service. Allowlisted so the .guard sees it: Ruuter drops headers not listed here before the guard runs"
     body:
       - field: messageId
         type: string

@@ -37,8 +37,8 @@ sequenceDiagram
     participant S as DMR server + RabbitMQ
     participant AG as GC DMR agent (gc-dmr-agent:8077)
     participant GC as dmr-incoming-service (:8095)
-    participant DB as Ruuter /dmr/* → Resql → users_db
-    participant CL as Ruuter /chats/classify → Triton
+    participant DB as Ruuter private /internal/dmr/* → Resql → users_db
+    participant CL as Ruuter public /chats/classify → Triton
     AA->>S: ChatMessage for the GC (encrypted)
     S->>AG: push
     AG->>GC: POST /dmr/incoming (decrypted envelope)
@@ -345,21 +345,21 @@ Every claim is a single atomic `UPDATE`, so a slow job in the process pool and t
 | `response_status` | `dmr_response_status`: `NULL` (not sent yet) → `PENDING` / `SENT` / `SKIPPED` / `FAILED` |
 | `response_error`, `response_attempts`, `response_attempted_at`, `responded_at` | Send bookkeeping |
 
-The service reaches the database only through Ruuter public, like the other GC flows. Each DSL under `DSL/Ruuter.public/global-classifier/POST/dmr/` runs one Resql query and returns its rows (`{"response": [...]}`), or `500` when Resql fails:
+The service reaches the database only through Ruuter. These are service-to-service calls, so they live in Ruuter **private**, in its `internal/` folder, not in Ruuter public. Each DSL under `DSL/Ruuter.private/global-classifier/POST/internal/dmr/` runs one Resql query and returns its rows (`{"response": [...]}`), or `500` when Resql fails:
 
-| Ruuter DSL (`POST`) | Resql query | Used for |
+| Ruuter private DSL (`POST`) | Resql query | Used for |
 |---|---|---|
-| `/dmr/messages/insert` | `insert-dmr-incoming-message` | Record the message before the ack (no rows: a duplicate) |
-| `/dmr/messages/get` | `get-dmr-incoming-message` | Duplicate check and `GET /dmr/messages/{id}` |
-| `/dmr/messages/update` | `update-dmr-incoming-message` | Close a `RECEIVED` row with its outcome (no rows: the sweeper closed it) |
-| `/dmr/messages/response-status` | `update-dmr-response-status` | Record how sending the result went |
-| `/dmr/messages/stale` | `update-stale-dmr-incoming-messages-failed` | Sweeper: claim rows stuck in `RECEIVED` |
-| `/dmr/messages/unanswered` | `update-unanswered-dmr-incoming-messages` | Sweeper: claim results that were never delivered |
-| `/dmr/agencies/get` | `get-agency` (existing) | Whether the sender is a known agency |
+| `/internal/dmr/messages/insert` | `insert-dmr-incoming-message` | Record the message before the ack (no rows: a duplicate) |
+| `/internal/dmr/messages/get` | `get-dmr-incoming-message` | Duplicate check and `GET /dmr/messages/{id}` |
+| `/internal/dmr/messages/update` | `update-dmr-incoming-message` | Close a `RECEIVED` row with its outcome (no rows: the sweeper closed it) |
+| `/internal/dmr/messages/response-status` | `update-dmr-response-status` | Record how sending the result went |
+| `/internal/dmr/messages/stale` | `update-stale-dmr-incoming-messages-failed` | Sweeper: claim rows stuck in `RECEIVED` |
+| `/internal/dmr/messages/unanswered` | `update-unanswered-dmr-incoming-messages` | Sweeper: claim results that were never delivered |
+| `/internal/dmr/agencies/get` | `get-agency` (existing) | Whether the sender is a known agency |
 
 Each DSL lists every field in its allowlist, and Ruuter treats an allowlisted field that is missing **or `null`** as an error (`Request has errors: field(s) missing`, an empty `500`). So the service never sends `null`: "no value" is `""`, which the SQL turns into `NULL` with `NULLIF(:x, '')`. That includes `senderKnown` (`"true"`, `"false"` or `""`).
 
-**Only the service may call these DSLs.** They write the rows that decide which results the GC sends, so `POST/dmr/.guard` runs before each of them and answers `401` unless the request carries `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` in the `x-dmr-service-token` header. `DbClient` sends it on every call. `/chats/classify` is outside `dmr/` and is not affected.
+**Only the service may call these DSLs.** They write the rows that decide which results the GC sends, so `POST/internal/dmr/.guard` runs before each of them. It replaces the cookie guard of `POST/` for this folder (the service has no user session), and denies by default: it answers `401` unless the request carries `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` in the `x-dmr-service-token` header. `DbClient` sends it on every call, as a header and never in the URL. Every DSL in the folder lists `x-dmr-service-token` under `allowlist.headers`: Ruuter drops headers that aren't listed before the guard runs, so a DSL without that entry would answer `401` to every call. `/chats/classify` is in Ruuter public and is not affected.
 
 **No rows must really mean no rows.** The service reads an empty result as "duplicate" (insert) or "the sweeper already closed it" (update), so `DbClient` accepts only a list of rows. Any other 200 body, for example `{"response": null}`, an empty body or a string, raises `DbError`, as does any non-2xx status (a `401` from the guard, a `500` from a failed query). The ack then answers `500` and DMR redelivers, instead of the message or its result being dropped silently.
 
@@ -373,10 +373,11 @@ From `constants.ini` (mounted at `/app/constants.ini`, section `[DSL]`):
 
 | Key | Used for |
 |---|---|
-| `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` | The database DSLs (`/dmr/...`) and `/chats/classify` |
+| `GLOBAL_CLASSIFIER_RUUTER_PRIVATE` | The database DSLs (`/internal/dmr/...`) |
+| `GLOBAL_CLASSIFIER_RUUTER_PUBLIC` | `/chats/classify` |
 | `GLOBAL_CLASSIFIER_DMR_AGENT` | The GC's DMR agent, for example `http://gc-dmr-agent:8077`. `/v1/messages` is appended. |
 | `GLOBAL_CLASSIFIER_DMR_AGENT_ID` | The GC's agent ID (its CentOps `clientId`), used by the loop guard. **Set it per environment**: the repo leaves it empty. While it's empty, the loop guard never matches, and a WARNING is logged at startup. A value that isn't a UUID (a typo, a placeholder) stops the service from starting. |
-| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/dmr` DSLs' guard requires. Ruuter public reads the same key from the same file. **Set it in every environment, local stacks included**, with `openssl rand -hex 32`: the repo leaves it empty, and while it's empty the service refuses to start and the guard rejects every `/dmr` call. The service also refuses a token shorter than 32 characters or with characters other than letters, digits, `-` and `_`. To change it, see [STAGING_SETUP §11](STAGING_SETUP.md#11-rotating-the-service-token). |
+| `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN` | The secret the `/internal/dmr` DSLs' guard requires. Ruuter private reads the same key from the same file. In Kubernetes, keep it in a Secret and render it into the `constants.ini` both containers read. **Set it in every environment, local stacks included**, with `openssl rand -hex 32`: the repo leaves it empty, and while it's empty the service refuses to start and the guard rejects every `/internal/dmr` call. The service also refuses a token shorter than 32 characters or with characters other than letters, digits, `-` and `_`. To change it, see [STAGING_SETUP §11](STAGING_SETUP.md#11-rotating-the-service-token). |
 
 From environment variables:
 
@@ -402,8 +403,9 @@ The GC DMR agent needs `OUTGOING_MESSAGE_ENDPOINT=http://dmr-incoming-service:80
 ## 11. Security
 
 - **Keep port 8095 internal.** `/dmr/incoming` has no authentication and trusts `senderId`. Anyone who can reach it can make the GC send a message, as the GC, to any agency. The main compose files don't publish the port.
-- **The `/dmr` database DSLs need the service token.** They are on ruuter-public, which other clients can reach, so their guard requires `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN`. Set a real secret per environment. The service checks it at startup: at least 32 characters, only letters, digits, `-` and `_`. The guard has no rate limit, and Ruuter pastes the token into the guard's expression, where a quote or `$` would break it. Blocking `/dmr/` for external traffic at the ingress as well is still a good idea.
-- **The token appears in the Ruuter log.** Ruuter prints its guards, token included, in the `Loaded Guards` line at startup. Restrict who can read the ruuter-public log, don't share it, and run Ruuter at INFO or above, never DEBUG. The token never expires; rotate it if the log was shared ([STAGING_SETUP §11](STAGING_SETUP.md#11-rotating-the-service-token)).
+- **The `/internal/dmr` database DSLs need the service token.** They are on ruuter-private, which the admin GUI also reaches, so their guard requires `GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN`. Set a real secret per environment. The service checks it at startup: at least 32 characters, only letters, digits, `-` and `_`. The guard has no rate limit, and Ruuter pastes the token into the guard's expression, where a quote or `$` would break it.
+- **Network access.** In Kubernetes, a NetworkPolicy should let only the calling services reach ruuter-private's `internal/` endpoints. A NetworkPolicy works on pods and ports, not paths, and the GUI also needs ruuter-private, so also block `/global-classifier/internal/` at the public ingress. The guard is the check behind both.
+- **The token appears in the Ruuter log.** Ruuter prints its guards, token included, in the `Loaded Guards` line at startup. Restrict who can read the ruuter-private log, don't share it, and run Ruuter at INFO or above, never DEBUG. The token never expires; rotate it if the log was shared ([STAGING_SETUP §11](STAGING_SETUP.md#11-rotating-the-service-token)).
 - **The token only protects the Ruuter door.** Resql has no authentication. If its port can be reached from outside `bykstack`, the DMR queries can be called directly, without the token. Don't publish Resql's port in staging or production.
 - **The token travels in plain HTTP** inside `bykstack`. Anything that can capture traffic on that network can read it, so keep untrusted containers off it.
 - **No content at rest or in logs.** The service never stores or logs message text, and its HTTP clients never log request bodies. Ruuter's `/chats/classify` still logs POST bodies at INFO, so its log level needs to change before real use.
@@ -417,7 +419,7 @@ The GC DMR agent needs `OUTGOING_MESSAGE_ENDPOINT=http://dmr-incoming-service:80
 | `app.py` | FastAPI routes, starting the process pool and the sweeper thread |
 | `process_pool.py` | The bounded thread pool for classifying and answering, with the backlog warning |
 | `processor.py` | Accept, process, the payload builders and the sweeper logic |
-| `clients.py` | HTTP clients for the database (Ruuter's `/dmr` DSLs), `/chats/classify` and the DMR agent |
+| `clients.py` | HTTP clients for the database (Ruuter private's `/internal/dmr` DSLs), `/chats/classify` and the DMR agent |
 | `settings.py` | `constants.ini` and environment settings |
 | `Dockerfile` | `python:3.12-slim` running uvicorn on port 8095 with one worker |
 

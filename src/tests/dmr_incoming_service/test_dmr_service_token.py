@@ -1,4 +1,4 @@
-"""GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN: the secret the guard of the /dmr Ruuter DSLs requires.
+"""GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN: the secret the guard of the internal/dmr Ruuter DSLs requires.
 The service sends it on every database call and refuses to start without it. The repo leaves it
 empty: each environment sets it in its own constants.ini.
 """
@@ -23,7 +23,8 @@ from dmr_incoming_service.settings import (
 SRC_DIR = Path(__file__).resolve().parents[2]
 REPO_DIR = SRC_DIR.parent
 REPO_CONSTANTS = REPO_DIR / "constants.ini"
-GUARD = REPO_DIR / "DSL/Ruuter.public/global-classifier/POST/dmr/.guard"
+DMR_DSL_DIR = REPO_DIR / "DSL/Ruuter.private/global-classifier/POST/internal/dmr"
+GUARD = DMR_DSL_DIR / ".guard"
 TOKEN_KEY = SERVICE_TOKEN_KEY
 # What `openssl rand -hex 32` gives: 64 hex characters
 HEX_TOKEN = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
@@ -147,6 +148,41 @@ def test_guard_checks_the_header_and_key_the_service_uses():
     assert guard.count(f"[#{TOKEN_KEY}]") == 2
     assert f"'[#{TOKEN_KEY}]' !== ''" in guard
     assert "status: 401" in guard
+
+
+def test_every_guard_branch_ends_with_an_explicit_status():
+    # A guard step that ends without a status counts as 200, so each returning step needs one
+    guard = GUARD.read_text(encoding="utf-8")
+    steps = re.split(r"(?m)^(?=\S)", guard)
+    returning = [step for step in steps if re.search(r"(?m)^  return:", step)]
+
+    assert len(returning) == 2
+    for step in returning:
+        assert re.search(r"(?m)^  status: \d{3}$", step), step
+
+
+def test_every_dmr_dsl_allowlists_the_service_token_header():
+    # Ruuter drops headers missing from a DSL's allowlist before the guard runs, so without this
+    # entry the guard never sees the token and answers 401 to every call
+    dsls = sorted(DMR_DSL_DIR.rglob("*.yml"))
+    header_entry = re.compile(
+        rf"(?m)^    headers:\n      - field: {re.escape(SERVICE_TOKEN_HEADER)}$"
+    )
+
+    assert len(dsls) == 7
+    for dsl in dsls:
+        assert header_entry.search(dsl.read_text(encoding="utf-8")), dsl.name
+
+
+def test_no_dmr_dsl_is_left_in_ruuter_public():
+    assert not (REPO_DIR / "DSL/Ruuter.public/global-classifier/POST/dmr").exists()
+
+
+def test_service_calls_the_dsls_on_ruuter_private_internal():
+    assert settings.DB_URL.endswith("/internal/dmr")
+    assert settings.DB_URL.startswith(
+        settings._dsl["GLOBAL_CLASSIFIER_RUUTER_PRIVATE"].rstrip("/")
+    )
 
 
 def test_repo_constants_leaves_the_token_empty():

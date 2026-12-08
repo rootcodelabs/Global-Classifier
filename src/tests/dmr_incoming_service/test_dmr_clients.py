@@ -30,7 +30,7 @@ def session(answer):
     return mock
 
 
-RUUTER_DMR = "http://ruuter-public:8086/global-classifier/dmr"
+RUUTER_DMR = "http://ruuter-private:8088/global-classifier/internal/dmr"
 TOKEN = "test-service-token"
 
 

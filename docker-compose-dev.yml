@@ -313,8 +313,12 @@ services:
       # Acked messages still RECEIVED after this many seconds are marked FAILED and answered 'failed'
       - DMR_STALE_AFTER_SECONDS=300
       - DMR_SWEEP_INTERVAL_SECONDS=60
+    # Database calls go to ruuter-private (POST/internal/dmr/, service-key guard); /chats/classify
+    # still goes to ruuter-public
     depends_on:
       resql:
+        condition: service_started
+      ruuter-private:
         condition: service_started
       ruuter-public:
         condition: service_started

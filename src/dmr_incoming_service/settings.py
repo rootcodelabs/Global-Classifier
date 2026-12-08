@@ -35,7 +35,7 @@ def parse_gc_agent_id(value: str) -> str:
 
 
 def parse_service_token(value: str) -> str:
-    """GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN, checked. The guard of the /dmr DSLs rejects every call
+    """GLOBAL_CLASSIFIER_DMR_SERVICE_TOKEN, checked. The guard of the internal/dmr DSLs rejects every call
     without it, so with an empty value every insert would fail and DMR would redeliver forever:
     stop the service instead. The repo leaves it empty, so every stack must set it.
 
@@ -46,7 +46,7 @@ def parse_service_token(value: str) -> str:
     if not value:
         raise RuntimeError(
             f"{SERVICE_TOKEN_KEY} in constants.ini is empty. Set it to the same "
-            "secret Ruuter public reads; the /dmr DSLs' guard rejects calls without it."
+            "secret Ruuter private reads; the internal/dmr DSLs' guard rejects calls without it."
         )
     if not _SERVICE_TOKEN_CHARS.fullmatch(value):
         raise RuntimeError(
@@ -79,8 +79,10 @@ if not _config.read(_CONSTANTS_FILE):
 _dsl = _config["DSL"]
 
 _RUUTER_PUBLIC = _dsl["GLOBAL_CLASSIFIER_RUUTER_PUBLIC"].rstrip("/")
-# Database access goes through Ruuter: DSL/Ruuter.public/global-classifier/POST/dmr/
-DB_URL = f"{_RUUTER_PUBLIC}/dmr"
+_RUUTER_PRIVATE = _dsl["GLOBAL_CLASSIFIER_RUUTER_PRIVATE"].rstrip("/")
+# Database access goes through Ruuter private's service-to-service folder:
+# DSL/Ruuter.private/global-classifier/POST/internal/dmr/
+DB_URL = f"{_RUUTER_PRIVATE}/internal/dmr"
 # Sent on every database call; the DSLs' .guard compares it with the same constants.ini key
 SERVICE_TOKEN = parse_service_token(_dsl.get(SERVICE_TOKEN_KEY, ""))
 CLASSIFY_URL = f"{_RUUTER_PUBLIC}/chats/classify"
