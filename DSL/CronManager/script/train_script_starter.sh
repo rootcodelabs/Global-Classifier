@@ -293,7 +293,12 @@ if [ ${#missing_pkgs[@]} -ne 0 ]; then
     fi
 
     echo "[INSTALL] Installing from /app/src/training/requirements-gpu.txt using secure uv..."
-    "$UV_BIN" pip install --python "$VIRTUAL_ENV/bin/python3" -r /app/src/training/requirements-gpu.txt || {
+    # requirements-gpu.txt uses PyPI plus the PyTorch index. uv's default takes each
+    # package from the first index that has it, and the PyTorch index has old
+    # releases of packages such as requests, so the pinned versions are not found.
+    # unsafe-best-match picks the best matching version across both indexes, as pip does.
+    "$UV_BIN" pip install --python "$VIRTUAL_ENV/bin/python3" --index-strategy unsafe-best-match \
+        -r /app/src/training/requirements-gpu.txt || {
         echo "[WARNING] uv install failed — trying pip as fallback..."
         pip install -r /app/src/training/requirements-gpu.txt || {
             echo "[ERROR] Both uv and pip install failed inside virtualenv"
