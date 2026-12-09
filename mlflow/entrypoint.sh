@@ -28,6 +28,12 @@ if [ "$#" -eq 0 ]; then
         echo "[ERROR] MLFLOW_TRACKING_PASSWORD must be longer than 12 characters." >&2
         exit 1
     fi
+    # The key signs the auth app's CSRF tokens. Refuse the value that used to be
+    # committed in sidecar.env, and short keys.
+    if [ "$MLFLOW_FLASK_SERVER_SECRET_KEY" = "byk-mlflow-secret" ] || [ "${#MLFLOW_FLASK_SERVER_SECRET_KEY}" -lt 32 ]; then
+        echo "[ERROR] MLFLOW_FLASK_SERVER_SECRET_KEY must come from Vault and be at least 32 characters." >&2
+        exit 1
+    fi
 
     # Schema migration. A new MLflow version can need a newer tracking database
     # schema, and the server will not start on an old one. For a SQLite store,
