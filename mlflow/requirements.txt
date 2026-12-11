@@ -1,5 +1,4 @@
-mlflow==2.22.0
-mlflow[auth]
+mlflow[auth]==3.18.0
 psycopg2-binary==2.9.10
 sqlalchemy==2.0.23
 boto3==1.38.2

@@ -2,10 +2,14 @@
 Constants and configuration values for the Global-Classifier project.
 """
 
-# MLflow connection settings
-MLFLOW_TRACKING_URI = "http://localhost:5000"
-MLFLOW_USERNAME = "mlflowadmin"
-MLFLOW_PASSWORD = "null"
+# MLflow connection settings. The MLflow client reads these from the environment;
+# the test stops if any is missing. Example for an SSH tunnel to the server:
+# MLFLOW_TRACKING_URI=http://localhost:5001
+MLFLOW_REQUIRED_ENV_VARS = (
+    "MLFLOW_TRACKING_URI",
+    "MLFLOW_TRACKING_USERNAME",
+    "MLFLOW_TRACKING_PASSWORD",
+)
 
 # Experiment settings
 DEFAULT_EXPERIMENT_NAME = "test_experiment"

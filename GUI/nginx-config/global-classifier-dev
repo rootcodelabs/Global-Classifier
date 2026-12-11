@@ -49,11 +49,6 @@ upstream cron_manager {
     keepalive 32;
 }
 
-upstream mlflow {
-    server 127.0.0.1:5001;
-    keepalive 32;
-}
-
 upstream seaweedfs_s3 {
     server 127.0.0.1:8333;
     keepalive 32;
@@ -284,20 +279,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # MLflow
-    location /mlflow/ {
-        limit_req zone=general burst=30 nodelay;
-        proxy_pass http://mlflow/;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Prefix /mlflow;
-        
-        # MLflow specific settings
-        proxy_buffering off;
-        proxy_request_buffering off;
-    }
+    # MLflow is not routed here on purpose. It is internal only and uses basic auth
+    # over plain HTTP. Reach the UI through an SSH tunnel, never through this proxy.
 
     # SeaweedFS (S3 API)
     location /seaweedfs/ {

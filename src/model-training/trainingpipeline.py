@@ -360,7 +360,7 @@ class EnhancedModel(nn.Module):
 
             if uncertainty_head_path:
                 uncertainty_state = torch.load(
-                    uncertainty_head_path, map_location="cpu"
+                    uncertainty_head_path, map_location="cpu", weights_only=True
                 )
                 model.uncertainty_head.load_state_dict(uncertainty_state)
 
@@ -528,7 +528,9 @@ class EnhancedModelInference(nn.Module):
         # Load uncertainty head
         uncertainty_head_path = pretrained_model_path / "uncertainty_head.bin"
         if uncertainty_head_path.exists():
-            uncertainty_state = torch.load(uncertainty_head_path, map_location="cpu")
+            uncertainty_state = torch.load(
+                uncertainty_head_path, map_location="cpu", weights_only=True
+            )
             model.uncertainty_head.load_state_dict(uncertainty_state)
 
         return model
@@ -584,6 +586,9 @@ def export_inference_model_to_onnx(model_dir: str):
                 opset_version=14,
                 do_constant_folding=True,
                 export_params=True,
+                # torch 2.9+ defaults to the dynamo exporter; keep the exporter
+                # the Triton models were built and tested with
+                dynamo=False,
             )
         else:
             torch.onnx.export(
@@ -600,9 +605,12 @@ def export_inference_model_to_onnx(model_dir: str):
                     "attention_mask": {0: "batch_size", 1: "sequence_length"},
                     "logits": {0: "batch_size"},
                 },
-                opset_version=13,
+                # 14: transformers 5 runs DistilBERT attention through
+                # scaled_dot_product_attention, which needs opset 14
+                opset_version=14,
                 do_constant_folding=True,
                 export_params=True,
+                dynamo=False,
             )
 
         with torch.no_grad():
@@ -782,7 +790,7 @@ class TrainingPipeline:
         """Enhanced tokenization for conversation data"""
         processed_data = [self.preprocess_conversation(text) for text in data]
 
-        tokenized = tokenizer.batch_encode_plus(
+        tokenized = tokenizer(
             processed_data,
             truncation=True,
             padding=True,
@@ -1216,7 +1224,11 @@ class TrainingPipeline:
                         temperature=config.get("energy_temp", 1.0),
                     )
 
-            def compute_loss(self, model, inputs, return_outputs=False):
+            # Trainer passes num_items_in_batch; the loss here is a plain mean,
+            # so it is accepted and not used.
+            def compute_loss(
+                self, model, inputs, return_outputs=False, num_items_in_batch=None
+            ):
                 labels = inputs.get("labels")
                 ood_labels = inputs.get("ood_labels")
 
