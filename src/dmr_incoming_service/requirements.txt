@@ -1,3 +1,3 @@
-fastapi
-uvicorn[standard]
-requests
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+requests==2.34.2

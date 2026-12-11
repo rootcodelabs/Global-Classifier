@@ -13,9 +13,7 @@ from loguru import logger
 # Add the parent directory to sys.path to import constants
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from constants import (
-    MLFLOW_TRACKING_URI,
-    MLFLOW_USERNAME,
-    MLFLOW_PASSWORD,
+    MLFLOW_REQUIRED_ENV_VARS,
     DEFAULT_EXPERIMENT_NAME,
     ARTIFACT_PATH,
     RUN_NAME_FORMAT,
@@ -53,13 +51,18 @@ logger.add(
 
 logger.info("Starting MLflow connection test...")
 
-try:
-    logger.info("Setting tracking URI...")
-    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+missing = [name for name in MLFLOW_REQUIRED_ENV_VARS if not os.getenv(name)]
+if missing:
+    logger.error(
+        f"Set {', '.join(missing)} in the environment before running this test."
+    )
+    sys.exit(1)
+MLFLOW_TRACKING_URI = os.environ["MLFLOW_TRACKING_URI"]
 
-    logger.info("Setting environment variables...")
-    os.environ["MLFLOW_TRACKING_USERNAME"] = MLFLOW_USERNAME
-    os.environ["MLFLOW_TRACKING_PASSWORD"] = MLFLOW_PASSWORD
+try:
+    # The client takes the URI, username and password from the environment
+    logger.info(f"Using tracking URI {MLFLOW_TRACKING_URI}...")
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
 
     # Test basic connectivity
     logger.info("Testing connection by listing experiments...")
