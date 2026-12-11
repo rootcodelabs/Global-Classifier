@@ -1,0 +1,56 @@
+declaration:
+  call: declare
+  version: 0.1
+  description: "Internal (service-to-service): runs Resql get-training-job-status-in-progress with the request body as is and returns its result. Called by train_script_starter.sh, embedding-classifier builder"
+  method: post
+  accepts: json
+  returns: json
+  namespace: global-classifier
+
+# The body goes to Resql unchanged, so Resql checks the parameters exactly as before. Callers must send a JSON
+# body ({} when there are no parameters) and no null values: Ruuter rejects both before this DSL runs.
+run_query:
+  call: http.post
+  args:
+    url: "[#GLOBAL_CLASSIFIER_RESQL]/get-training-job-status-in-progress"
+    body: ${incoming.body}
+  result: res
+  error: log_call_failed
+  next: check_result
+
+check_result:
+  switch:
+    - condition: ${200 <= res.response.statusCodeValue && res.response.statusCodeValue < 300}
+      next: return_rows
+    - condition: ${400 <= res.response.statusCodeValue && res.response.statusCodeValue < 500}
+      next: log_query_rejected
+  next: log_query_failed
+
+return_rows:
+  status: 200
+  return: ${res.response.body}
+  next: end
+
+# Callers get "query rejected" (Resql answered 4xx, e.g. a missing parameter) or "query failed" (anything else);
+# the details go to the Ruuter log
+log_query_rejected:
+  log: "internal/db/get-training-job-status-in-progress: Resql rejected the query, status ${res.response.statusCodeValue}: ${JSON.stringify(res.response.body)}"
+  next: return_rejected
+
+return_rejected:
+  status: 400
+  return: "query rejected"
+  next: end
+
+log_call_failed:
+  log: "internal/db/get-training-job-status-in-progress: the Resql call failed (no answer, or a status not in httpCodesAllowList)"
+  next: return_error
+
+log_query_failed:
+  log: "internal/db/get-training-job-status-in-progress: Resql answered ${res.response.statusCodeValue}: ${JSON.stringify(res.response.body)}"
+  next: return_error
+
+return_error:
+  status: 500
+  return: "query failed"
+  next: end

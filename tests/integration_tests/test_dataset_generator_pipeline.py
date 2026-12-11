@@ -1,6 +1,6 @@
 """
-Integration tests for the dataset-generator module: Ruuter.public's
-datasets/progress/* endpoints, the Resql dataset_progress_sessions table, and
+Integration tests for the dataset-generator module: Ruuter.private's
+internal/datasets/progress/* endpoints, the Resql dataset_progress_sessions table, and
 the real CronManager scripts (dataset_pipeline_s3.sh, callback_format.sh).
 
 See docker-compose-test.yml / tests/integration_tests/test_doubles for what's
@@ -17,9 +17,9 @@ from datetime import timedelta
 import requests
 
 
-def _create_progress_session(ruuter_public_url: str, dataset_id: int = 1) -> int:
+def _create_progress_session(ruuter_internal_url: str, dataset_id: int = 1) -> int:
     response = requests.post(
-        f"{ruuter_public_url}/datasets/progress/create",
+        f"{ruuter_internal_url}/datasets/progress/create",
         json={"datasetId": dataset_id, "majorVersion": 1, "minorVersion": 0},
         timeout=30,
     )
@@ -46,9 +46,9 @@ class TestProgressSessionLifecycle:
     """Exercises the real Ruuter DSL + Resql SQL for progress sessions."""
 
     def test_create_progress_session_persists_to_resql(
-        self, ruuter_public_url, postgres_client
+        self, ruuter_internal_url, postgres_client
     ):
-        session_id = _create_progress_session(ruuter_public_url, dataset_id=101)
+        session_id = _create_progress_session(ruuter_internal_url, dataset_id=101)
 
         row = _fetch_progress_row(postgres_client, session_id)
         assert row is not None
@@ -58,12 +58,12 @@ class TestProgressSessionLifecycle:
         assert process_complete is False
 
     def test_update_progress_session_persists_to_resql(
-        self, ruuter_public_url, postgres_client
+        self, ruuter_internal_url, postgres_client
     ):
-        session_id = _create_progress_session(ruuter_public_url, dataset_id=102)
+        session_id = _create_progress_session(ruuter_internal_url, dataset_id=102)
 
         response = requests.post(
-            f"{ruuter_public_url}/datasets/progress/update",
+            f"{ruuter_internal_url}/datasets/progress/update",
             json={
                 "sessionId": session_id,
                 "generationStatus": "Downloading Source Datasets",
@@ -89,7 +89,7 @@ class TestDatasetPipelineTrigger:
 
     def test_pipeline_downloads_from_s3_and_calls_generator(
         self,
-        ruuter_public_url,
+        ruuter_internal_url,
         cron_manager_url,
         test_doubles_url,
         s3_client,
@@ -119,7 +119,7 @@ class TestDatasetPipelineTrigger:
             bucket, object_name, expires=timedelta(hours=1)
         )
 
-        session_id = _create_progress_session(ruuter_public_url, dataset_id=201)
+        session_id = _create_progress_session(ruuter_internal_url, dataset_id=201)
 
         signed_urls_payload = [
             {
@@ -166,7 +166,7 @@ class TestDatasetPipelineTrigger:
         assert sent_datasets[0]["agency_name"] == "Test Agency"
 
         # dataset_pipeline_s3.sh creates its OWN progress session (using our
-        # datasetId as input to /datasets/progress/create), distinct from the
+        # datasetId as input to /internal/datasets/progress/create), distinct from the
         # one we pre-created above just to get a valid datasetId to pass in.
         # The script's session_id is what it threads through to generate-bulk.
         script_session_id = int(sent_datasets[0]["session_id"])

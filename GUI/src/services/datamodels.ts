@@ -1,6 +1,5 @@
 import { dataModelsEndpoints, testModelsEndpoints } from 'utils/endpoints';
 import apiDev from './api-dev';
-import apiPublic from './api-public';
 import { ClassifyTestModalPayloadType, ClassifyTestModalResponseType } from 'types/testModelTypes';
 import { OVERVIEW_PAGE_SIZE } from 'utils/constants';
 
@@ -83,8 +82,10 @@ export async function deployDataModel(payload: {
   modelId: string | number;
   currentEnv: string;
   targetEnv: string;
+  // true when the model has never been deployed: the deploy flow then runs the deploy script
+  firstDeployment: boolean;
 },) {
-  const { data } = await apiPublic.post(dataModelsEndpoints.DEPLOY_MODEL(), payload);
+  const { data } = await apiDev.post(dataModelsEndpoints.DEPLOY_MODEL(), payload);
   return data?.response ?? {};
 }
 

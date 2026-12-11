@@ -144,7 +144,8 @@ const ConfigureDataModel: FC = () => {
         const deployPayload = {
           modelId: modelMetadata.modelId ?? "",
           currentEnv: initialData.deploymentEnvironment ?? "",
-          targetEnv: dataModel.deploymentEnvironment ?? ""
+          targetEnv: dataModel.deploymentEnvironment ?? "",
+          firstDeployment: initialData.deploymentEnvironment === "undeployed"
         };
         openModal(
           t('dataModels.createDataModel.replaceDesc'),
@@ -170,7 +171,8 @@ const ConfigureDataModel: FC = () => {
       const deployPayload = {
         modelId: modelMetadata.modelId ?? "",
         currentEnv: initialData.deploymentEnvironment ?? "",
-        targetEnv: dataModel.deploymentEnvironment ?? ""
+        targetEnv: dataModel.deploymentEnvironment ?? "",
+        firstDeployment: initialData.deploymentEnvironment === "undeployed"
       };
       deployMutation.mutate(deployPayload);
     }

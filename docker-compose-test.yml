@@ -1,5 +1,5 @@
 # Minimal BYK stack used for CI integration tests of the dataset-generator module.
-# Scope: Ruuter.public (datasets/progress/*), Resql (dataset + progress-session SQL),
+# Scope: Ruuter.private (internal/datasets/progress/*), Resql (dataset + progress-session SQL),
 # CronManager (dataset_pipeline_scheduler, callback_formatter), SeaweedFS as the
 # S3 store, and src/s3_dataset_processor's download script.
 #
@@ -58,6 +58,27 @@ services:
       - ./tests/integration_tests/constants.test.ini:/app/constants.ini
     ports:
       - "8086:8086"
+    networks:
+      - test-network
+
+  # Service-to-service endpoints (internal/) live on Ruuter private; the cron scripts call them there
+  ruuter-private:
+    container_name: ruuter-private_test
+    image: ghcr.io/buerokratt/ruuter:v2.2.8
+    environment:
+      - application.cors.allowedOrigins=http://localhost:8088
+      - application.httpCodesAllowList=200,201,202,204,400,401,403,500
+      - application.internalRequests.allowedIPs=127.0.0.1
+      - application.internalRequests.disabled=true
+      - application.logging.displayRequestContent=true
+      - application.logging.displayResponseContent=true
+      - application.logging.printStackTrace=true
+      - server.port=8088
+    volumes:
+      - ./DSL/Ruuter.private:/DSL
+      - ./tests/integration_tests/constants.test.ini:/app/constants.ini
+    ports:
+      - "8088:8088"
     networks:
       - test-network
 

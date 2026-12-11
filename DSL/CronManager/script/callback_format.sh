@@ -13,7 +13,7 @@ fi
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1"
 }
-PROGRESS_UPDATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/datasets/progress/update"
+PROGRESS_UPDATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/datasets/progress/update"
 
 # CronManager runs jobs with an environment limited to the job's declared
 # allowedEnvs (see CronService.executeJob) - PATH is never included, so
@@ -162,7 +162,7 @@ else
     # Without this the run stays in progress until the 3-hour stuck clean-up
     if [[ "$dataset_id" =~ ^[0-9]+$ ]]; then
         failure_payload="{\"agencies\": [], \"datasetId\": $dataset_id, \"generationStatus\": \"Generation_Failed\"}"
-        failure_response=$(curl -s -X POST "${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/agencies/data/generation" \
+        failure_response=$(curl -s -X POST "${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/agencies/data/generation" \
           -H "Content-Type: application/json" \
           -d "$failure_payload")
         log "Failure status update response: $failure_response"

@@ -52,8 +52,10 @@ class Platform:
         self, constants: Optional[dict[str, str]] = None, timeout: float = 300
     ):
         self.constants = constants or load_constants()
-        self.ruuter = self.constants["GLOBAL_CLASSIFIER_RUUTER_PUBLIC"]
-        self.resql_url = self.constants["GLOBAL_CLASSIFIER_RESQL"]
+        # Service-to-service endpoints live under internal/ on Ruuter private
+        self.ruuter_internal = f"{self.constants['GLOBAL_CLASSIFIER_RUUTER_PRIVATE']}/internal"
+        # Database queries also go through Ruuter private (internal/db/<query>)
+        self.db_internal = f"{self.ruuter_internal}/db"
         self.ferry = f"{self.constants['GLOBAL_CLASSIFIER_S3_FERRY']}/v1/files/copy"
         self.timeout = timeout
 
@@ -80,7 +82,7 @@ class Platform:
     ) -> None:
         """Update the GUI's progress session; a failure here is fatal, as in the trainer."""
         self._post(
-            f"{self.ruuter}/datamodels/progress/update",
+            f"{self.ruuter_internal}/datamodels/progress/update",
             {
                 "sessionId": int(session_id),
                 "trainingStatus": status[0],
@@ -94,7 +96,7 @@ class Platform:
         self, model_id, training_results: list, s3_location: str
     ) -> None:
         self._post(
-            f"{self.ruuter}/datamodels/training/status/update",
+            f"{self.ruuter_internal}/datamodels/training/status/update",
             {
                 "modelId": int(model_id),
                 "trainingResults": training_results,
@@ -103,14 +105,15 @@ class Platform:
         )
 
     def resql(self, query: str, body: Optional[dict] = None):
-        return self._post(f"{self.resql_url}/{query}", body or {}).json()
+        # Ruuter returns the query's result wrapped as {"response": ...}
+        return self._post(f"{self.db_internal}/{query}", body or {}).json()["response"]
 
     def create_progress_session(
         self, model_id, model_name, major, minor, latest
     ) -> int:
         """A GUI progress session, as train_script_starter.sh creates one."""
         body = self._post(
-            f"{self.ruuter}/datamodels/progress/create",
+            f"{self.ruuter_internal}/datamodels/progress/create",
             {
                 "modelId": int(model_id),
                 "modelName": model_name,

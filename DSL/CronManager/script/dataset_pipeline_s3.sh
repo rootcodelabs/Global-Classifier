@@ -19,7 +19,7 @@ send_failure_status_update() {
     local response_body="$3"
     local failure_type="$4"  # "extraction_failure" or "generation_failure"
     
-    STATUS_UPDATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/agencies/data/generation"
+    STATUS_UPDATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/agencies/data/generation"
     
     agencies_array="[]"
     
@@ -108,8 +108,8 @@ cleanup_run_files() {
 }
 
 echo "Started Shell Script for S3 DataSet Processing"
-PROGRESS_CREATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/datasets/progress/create"
-PROGRESS_UPDATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/datasets/progress/update"
+PROGRESS_CREATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/datasets/progress/create"
+PROGRESS_UPDATE_URL="${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/datasets/progress/update"
 # Send progress session creation request
 progress_payload=$(cat <<EOF
 {

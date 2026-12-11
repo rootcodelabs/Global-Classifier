@@ -4,7 +4,7 @@ source /app/scripts/load_constants.sh
 # DEFINING ENDPOINTS
 
 # Ruuter reads the CentOps URL, API key and secret from constants.ini itself
-POLL_CENTOPS_ENDPOINT="${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/agencies/data/poll-centops"
+POLL_CENTOPS_ENDPOINT="${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/agencies/data/poll-centops"
 
 echo "SENDING REQUEST TO POLL_CENTOPS_ENDPOINT"
 response=$(curl -s -w "\n%{http_code}" -X GET "$POLL_CENTOPS_ENDPOINT")

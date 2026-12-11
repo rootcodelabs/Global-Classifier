@@ -74,7 +74,7 @@ def test_numeric_agency_ids_match_the_network_list():
 
 def test_get_agencies_in_network_reads_resql_rows(monkeypatch):
     response = MagicMock(status_code=200)
-    response.json.return_value = [{"agencyId": "A1"}, {"agencyId": "A2"}]
+    response.json.return_value = {"response": [{"agencyId": "A1"}, {"agencyId": "A2"}]}
     monkeypatch.setattr(processor.requests, "post", MagicMock(return_value=response))
 
     assert processor.get_agencies_in_network() == {"A1", "A2"}
@@ -183,7 +183,7 @@ def test_get_previous_successful_dataset_id_reads_resql_rows(
     monkeypatch, rows, expected
 ):
     response = MagicMock(status_code=200)
-    response.json.return_value = rows
+    response.json.return_value = {"response": rows}
     post = MagicMock(return_value=response)
     monkeypatch.setattr(processor.requests, "post", post)
 

@@ -3,7 +3,7 @@ source /app/scripts/load_constants.sh
 
 # DEFINING ENDPOINTS
 
-SYNC_CLIENT_DATA_ENDPOINT="${GLOBAL_CLASSIFIER_RUUTER_PUBLIC}/agencies/data/start-generation"
+SYNC_CLIENT_DATA_ENDPOINT="${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/agencies/data/start-generation"
 
 # Construct payload to update training status using cat
 payload=$(cat <<EOF

@@ -18,20 +18,20 @@ For the path a brand-new agency takes, see [First-Time Agency Dataset Import Flo
 
 ## 2. Components
 
-Ruuter endpoints live under `DSL/Ruuter.public/global-classifier/` or `DSL/Ruuter.private/global-classifier/`, followed by the method and path (for example `POST/agencies/data/start-generation.yml`). Resql queries live under `DSL/Resql/global-classifier/POST/`.
+Ruuter endpoints live under `DSL/Ruuter.public/global-classifier/` or `DSL/Ruuter.private/global-classifier/`, followed by the method and path (for example `POST/internal/agencies/data/start-generation.yml`). Service-to-service endpoints are under `internal/` on Ruuter private. Resql queries live under `DSL/Resql/global-classifier/POST/`.
 
 | Component | Where | Role |
 |---|---|---|
-| CronManager job `centops_poll` | `DSL/CronManager/DSL/centops_poll.yml`, `script/centops_poll.sh` | Hourly, on the hour. Calls `GET /agencies/data/poll-centops`. |
-| CronManager job `agency_data_sync` | `DSL/CronManager/DSL/data_sync.yml`, `script/agency_data_sync.sh` | Every 5 minutes. Calls `POST /agencies/data/start-generation`. |
+| CronManager job `centops_poll` | `DSL/CronManager/DSL/centops_poll.yml`, `script/centops_poll.sh` | Hourly, on the hour. Calls `GET /internal/agencies/data/poll-centops`. |
+| CronManager job `agency_data_sync` | `DSL/CronManager/DSL/data_sync.yml`, `script/agency_data_sync.sh` | Every 5 minutes. Calls `POST /internal/agencies/data/start-generation`. |
 | CronManager job `dataset_pipeline_schedule` | `DSL/CronManager/DSL/dataset_pipeline_scheduler.yml`, `script/dataset_pipeline_s3.sh` | On demand. Downloads and unpacks the agency data, then calls the Dataset Generator. |
 | CronManager job `callback_format` | `DSL/CronManager/DSL/callback_formatter.yml`, `script/callback_format.sh` | On demand. Runs the callback processor once the generator has finished. |
 | CronManager job `dataset_remove_agencies` | `DSL/CronManager/DSL/dataset_remove_agencies.yml`, `script/dataset_remove_agencies.sh` | On demand. Creates a dataset version without the agencies that left the network. |
-| `GET /agencies/data/poll-centops` | Ruuter public | Fetches the CentOps list, saves agencies and data requests, then calls `start-generation`. |
-| `POST /agencies/data/start-generation` | Ruuter public | Starts at most one generation run. |
-| `POST /data/generate` | Ruuter public | Triggers the `dataset_pipeline_schedule` job. |
+| `GET /internal/agencies/data/poll-centops` | Ruuter private | Fetches the CentOps list, saves agencies and data requests, then calls `start-generation`. |
+| `POST /internal/agencies/data/start-generation` | Ruuter private | Starts at most one generation run. |
+| `POST /internal/data/generate` | Ruuter private | Triggers the `dataset_pipeline_schedule` job. |
 | `POST /data/callback` | Ruuter public | Called by the Dataset Generator when a run finishes. |
-| `POST /agencies/data/generation` | Ruuter public | Records the outcome of a run: completes its requests, updates agency sync status and the dataset version status. |
+| `POST /internal/agencies/data/generation` | Ruuter private | Records the outcome of a run: completes its requests, updates agency sync status and the dataset version status. |
 | `POST /agencies/data/retry` | Ruuter private | Behind the Resync button in the GUI. |
 | `POST /chats/classify` | Ruuter public | Drops predictions for agencies outside the network. |
 | `map_centops_agencies`, `filter_classification_to_network` | DataMapper, `DSL/DMapper/global-classifier/lib/helpers.js` | Validate and map the CentOps list. Filter classification results to the network. |

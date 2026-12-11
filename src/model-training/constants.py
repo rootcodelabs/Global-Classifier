@@ -10,20 +10,21 @@ if not _config.read(_CONSTANTS_FILE):
 _dsl = _config["DSL"]
 
 
+# Service-to-service endpoints live under internal/ on Ruuter private
 UPDATE_MODEL_TRAINING_STATUS_ENDPOINT = (
-    f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PUBLIC']}/datamodels/training/status/update"
+    f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PRIVATE']}/internal/datamodels/training/status/update"
 )
 
 CREATE_TRAINING_PROGRESS_SESSION_ENDPOINT = (
-    f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PUBLIC']}/datamodels/progress/create"
+    f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PRIVATE']}/internal/datamodels/progress/create"
 )
 
 UPDATE_TRAINING_PROGRESS_SESSION_ENDPOINT = (
-    f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PUBLIC']}/datamodels/progress/update"
+    f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PRIVATE']}/internal/datamodels/progress/update"
 )
 
 
-DEPLOYMENT_ENDPOINT = f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PUBLIC']}/inference/deploy"
+DEPLOYMENT_ENDPOINT = f"{_dsl['GLOBAL_CLASSIFIER_RUUTER_PRIVATE']}/internal/inference/deploy"
 
 MODEL_TRAINING_SOURCE_PATH = "/app/src/training"  # path in container
 

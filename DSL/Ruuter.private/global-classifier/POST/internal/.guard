@@ -1,0 +1,8 @@
+# Runs before every DSL under POST/internal/. Ruuter runs only the nearest .guard, so without this file
+# the cookie guard (POST/.guard) would apply and reject service-to-service calls.
+# For now this guard lets every request through: no token check yet (decision 2026-12-03).
+# Deployed environments restrict internal/ to the callers' IPs (application.internalRequests.*).
+allow_internal:
+  return: "success"
+  status: 200
+  next: end

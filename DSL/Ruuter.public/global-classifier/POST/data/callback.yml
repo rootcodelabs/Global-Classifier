@@ -137,7 +137,7 @@ log_failed_generation:
 update_failed_generation:
   call: http.post
   args:
-    url: "[#GLOBAL_CLASSIFIER_RUUTER_PUBLIC]/agencies/data/generation"
+    url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/agencies/data/generation"
     body:
       datasetId: ${String(failed_dataset_id)}
       generationStatus: "Generation_Failed"

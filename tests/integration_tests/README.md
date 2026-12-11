@@ -1,7 +1,7 @@
 # Dataset Generator Module Integration Tests
 
 Integration tests covering the dataset-generation slice that **this repo owns**:
-the Ruuter.public DSL, the Resql SQL endpoints, the CronManager shell scripts,
+the Ruuter DSL (Ruuter.private `internal/`), the Resql SQL endpoints, the CronManager shell scripts,
 and `src/s3_dataset_processor`. Everything in that list runs for real against
 live containers - no mocks, no monkeypatching.
 
@@ -14,6 +14,7 @@ dataset-generation paths, and on demand via `workflow_dispatch`.
 | Component | Status | Notes |
 |---|---|---|
 | Ruuter.public | Real | `ghcr.io/buerokratt/ruuter:v2.2.8`, mounts `DSL/Ruuter.public` |
+| Ruuter.private | Real | `ghcr.io/buerokratt/ruuter:v2.2.8`, mounts `DSL/Ruuter.private`; the tests call `internal/datasets/progress/*` |
 | Resql | Real | `ghcr.io/buerokratt/resql:v1.3.6`, mounts `DSL/Resql` |
 | Postgres + Liquibase | Real | Full `DSL/Liquibase` migration runs per session |
 | CronManager | Real | Runs the actual `dataset_pipeline_s3.sh` unmodified |

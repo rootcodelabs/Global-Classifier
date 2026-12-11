@@ -12,7 +12,7 @@ echo $(date -u +"%Y-%m-%d %H:%M:%S.%3NZ") - $script_name started
 
 delete_dataset_progress_sessions() {
   #updated the endpoint http://resql:8082/delete-completed-data-model-progress-sessions to - http://resql:8082/global-classifier/delete-completed-data-model-progress-sessions 
-  delete_response=$(curl -s -X POST -H "Content-Type: application/json" "${GLOBAL_CLASSIFIER_RESQL}/delete-completed-data-model-progress-sessions")
+  delete_response=$(curl -s -X POST -H "Content-Type: application/json" -d '{}' "${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/db/delete-completed-data-model-progress-sessions")
   echo "Response from delete request: $delete_response"
 
   session_ids=$(echo "$delete_response" | grep -oP '"id":\K\d+' | tr '\n' ' ' | sed 's/ $//')  # Remove trailing space

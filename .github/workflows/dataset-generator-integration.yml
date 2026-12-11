@@ -6,6 +6,7 @@ on:
     paths:
       - 'DSL/Resql/global-classifier/**/dataset*'
       - 'DSL/Ruuter.public/global-classifier/*/datasets/**'
+      - 'DSL/Ruuter.private/global-classifier/*/internal/datasets/**'
       - 'DSL/CronManager/**'
       - 'DSL/Liquibase/**'
       - 'src/s3_dataset_processor/**'

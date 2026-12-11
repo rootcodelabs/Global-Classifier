@@ -78,7 +78,7 @@ def get_agencies_in_network() -> set:
     )
     if response.status_code not in [200, 201]:
         raise RuntimeError(f"Failed to get agencies in network: {response.text}")
-    agencies = {str(row["agencyId"]) for row in response.json()}
+    agencies = {str(row["agencyId"]) for row in response.json()["response"]}
     logger.info(f"Agencies in network: {len(agencies)}")
     return agencies
 
@@ -93,7 +93,7 @@ def get_previous_successful_dataset_id(dataset_id: int) -> int | None:
     )
     if response.status_code not in [200, 201]:
         raise RuntimeError(f"Failed to get previous dataset version: {response.text}")
-    rows = response.json()
+    rows = response.json()["response"]
     return int(rows[0]["id"]) if rows else None
 
 

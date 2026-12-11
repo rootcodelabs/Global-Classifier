@@ -41,7 +41,7 @@ checkResetResult:
 startGeneration:
   call: http.post
   args:
-    url: "[#GLOBAL_CLASSIFIER_RUUTER_PUBLIC]/agencies/data/start-generation"
+    url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/agencies/data/start-generation"
     body: {}
   result: startResult
   error: returnRetryQueued

@@ -30,6 +30,7 @@ from testcontainers.compose import DockerCompose
 HOST_PORTS = {
     "resql": 8082,
     "ruuter-public": 8086,
+    "ruuter-private": 8088,
     "cron-manager": 9010,
     "seaweedfs": 9002,
     "test-doubles": 5050,
@@ -72,6 +73,7 @@ class GCStackTestContainers:
         services = [
             ("resql", self._check_resql, 90),
             ("ruuter-public", self._check_ruuter_public, 90),
+            ("ruuter-private", self._check_ruuter_public, 90),
             ("cron-manager", self._check_cron_manager, 90),
             ("seaweedfs", self._check_seaweedfs, 60),
             ("test-doubles", self._check_test_doubles, 60),
@@ -189,6 +191,12 @@ def gc_stack() -> Generator[GCStackTestContainers, None, None]:
 @pytest.fixture(scope="session")
 def ruuter_public_url(gc_stack: GCStackTestContainers) -> str:
     return gc_stack.get_url("ruuter-public") + "/global-classifier"
+
+
+@pytest.fixture(scope="session")
+def ruuter_internal_url(gc_stack: GCStackTestContainers) -> str:
+    """Service-to-service endpoints: internal/ on Ruuter private."""
+    return gc_stack.get_url("ruuter-private") + "/global-classifier/internal"
 
 
 @pytest.fixture(scope="session")

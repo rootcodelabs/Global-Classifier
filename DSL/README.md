@@ -4,8 +4,8 @@ Declarative configuration for the BYK stack services that make up the Global Cla
 
 | Folder | Service | Contents |
 |---|---|---|
-| `Ruuter.public/global-classifier/` | Ruuter public (port 8086) | Endpoints called by other services and CronManager: classification, the CentOps poll, dataset generation and its callbacks. |
-| `Ruuter.private/global-classifier/` | Ruuter private (port 8088) | Endpoints used by the GUI, behind TIM authentication guards. |
+| `Ruuter.public/global-classifier/` | Ruuter public (port 8086) | Endpoints called from outside GC without a GUI login, e.g. classification and the Dataset Generator's callback. |
+| `Ruuter.private/global-classifier/` | Ruuter private (port 8088) | Endpoints used by the GUI, behind TIM authentication guards, and service-to-service endpoints under `GET/internal/` and `POST/internal/` (called by CronManager and GC's services: the CentOps poll, dataset generation, training progress, deploy). |
 | `Resql/global-classifier/` | Resql | One SQL file per database query endpoint. |
 | `DMapper/global-classifier/` | Data Mapper | Handlebars templates (`hbs/`) and the JavaScript helpers they call (`lib/helpers.js`). |
 | `Liquibase/` | Liquibase | Database migrations. `master.yml` lists the changelogs in the order they run. |
