@@ -54,7 +54,8 @@ processing:
 
 # Callback configuration for external project notifications
 callback:
-  url: "http://ruuter-public:8086/global-classifier/data/callback"
+  # Ruuter private internal/: the generator must send header x-ruuter-service-key with DATASET_GENERATOR_SERVICE_KEY
+  url: "http://ruuter-private:8088/global-classifier/internal/data/callback"
   timeout: 60.0  # Callback timeout in seconds
   retries: 3  # Number of retry attempts
   retry_backoff: true  # Use exponential backoff

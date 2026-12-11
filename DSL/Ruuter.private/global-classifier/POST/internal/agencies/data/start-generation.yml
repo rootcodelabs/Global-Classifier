@@ -1,11 +1,16 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Internal (service-to-service): start one dataset generation run for all pending agency data requests. Called by agency_data_sync.sh, poll-centops and the GUI's retry (POST/agencies/data/retry)"
+  description: "Internal (service-to-service): start one dataset generation run for all pending agency data requests. Called by agency_data_sync.sh (also started by the GUI's retry) and poll-centops"
   method: post
   accepts: json
   returns: json
   namespace: global-classifier
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 markStuckGenerationFailed:
   call: http.post
@@ -88,6 +93,8 @@ createRemovalDatasetVersion:
   call: http.post
   args:
     url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/datasets/version/minor"
+    headers:
+      x-ruuter-service-key: ${incoming.headers["x-ruuter-service-key"]}
   result: removalVersionResult
   error: returnStartFailed
   next: validateRemovalDatasetVersion
@@ -153,6 +160,8 @@ createMajorDatasetVersion:
   call: http.post
   args:
     url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/datasets/version/major"
+    headers:
+      x-ruuter-service-key: ${incoming.headers["x-ruuter-service-key"]}
   result: datasetVersionResult
   error: failClaimedRequests
   next: validateDatasetVersion
@@ -161,6 +170,8 @@ createMinorDatasetVersion:
   call: http.post
   args:
     url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/datasets/version/minor"
+    headers:
+      x-ruuter-service-key: ${incoming.headers["x-ruuter-service-key"]}
   result: datasetVersionResult
   error: failClaimedRequests
   next: validateDatasetVersion
@@ -193,6 +204,8 @@ initiateDataGeneration:
   call: http.post
   args:
     url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/data/generate"
+    headers:
+      x-ruuter-service-key: ${incoming.headers["x-ruuter-service-key"]}
     body:
       datasetId: ${datasetId}
       majorVersion: ${majorVersion}

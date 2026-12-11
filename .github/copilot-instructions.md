@@ -98,13 +98,13 @@ docker build -t resql . # in cloned Resql repo
 ## Critical Integration Points
 
 ### Authentication Flow
-Routes use `.guard` files for auth checks. Private routes require cookie-based authentication validated through TIM service.
+Routes use `.guard` files for auth checks. Private routes require cookie-based authentication validated through TIM service. Service-to-service endpoints live under `internal/` on Ruuter private, behind a service key guard: callers send `x-ruuter-service-key` (CronManager: `CRONMANAGER_SERVICE_KEY`, Dataset Generator: `DATASET_GENERATOR_SERVICE_KEY`), and every internal DSL allowlists that header. The GUI never holds a key.
 
 ### Agency Data Sync
 Agencies and their CKB data come from CentOps. GC never calls CKB directly, and the old mock tables (`mock_centops`, `mock_ckb`) are gone.
 1. The `centops_poll` job (hourly) calls `GET /agencies/data/poll-centops`, which saves agencies to `integrated_agencies` and new or changed data to `agency_data_requests`
 2. The `agency_data_sync` job (every 5 minutes) calls `POST /agencies/data/start-generation`, which claims all `PENDING` requests into one dataset generation run (one run at a time)
-3. The Dataset Generator calls back on `POST /data/callback`, and `POST /agencies/data/generation` records the outcome
+3. The Dataset Generator calls back on `POST /internal/data/callback` (Ruuter private), and `POST /internal/agencies/data/generation` records the outcome
 4. Agencies with `part_of_network = FALSE` are dropped from classification results and from the next dataset version
 
 Full design: `docs/architecture/data-pipeline-architecture.md`.

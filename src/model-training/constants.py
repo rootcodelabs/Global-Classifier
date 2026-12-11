@@ -9,6 +9,13 @@ if not _config.read(_CONSTANTS_FILE):
     raise RuntimeError(f"Constants file not found: {_CONSTANTS_FILE}")
 _dsl = _config["DSL"]
 
+# Service-to-service calls to Ruuter private internal/ carry the CronManager service key as a header (never in
+# the URL). The key comes from constants.ini; never log these headers.
+INTERNAL_HEADERS = {
+    "Content-Type": "application/json",
+    "x-ruuter-service-key": _dsl.get("CRONMANAGER_SERVICE_KEY", ""),
+}
+
 
 # Service-to-service endpoints live under internal/ on Ruuter private
 UPDATE_MODEL_TRAINING_STATUS_ENDPOINT = (

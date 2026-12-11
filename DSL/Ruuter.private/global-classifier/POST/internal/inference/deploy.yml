@@ -8,6 +8,10 @@ declaration:
   namespace: global-classifier
   # Input Validation Schema
   allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
     body:
       - field: modelId
         type: number

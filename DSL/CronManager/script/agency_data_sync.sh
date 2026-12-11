@@ -12,7 +12,7 @@ EOF
 )
 
 echo "SENDING REQUEST TO SYNC_CLIENT_DATA_ENDPOINT"
-response=$(curl -s -X POST "$SYNC_CLIENT_DATA_ENDPOINT" \
+response=$(curl -s -H "x-ruuter-service-key: ${CRONMANAGER_SERVICE_KEY:-}" -X POST "$SYNC_CLIENT_DATA_ENDPOINT" \
     -H "Content-Type: application/json" \
     -d "$payload")
 

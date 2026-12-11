@@ -18,7 +18,7 @@ For the path a brand-new agency takes, see [First-Time Agency Dataset Import Flo
 
 ## 2. Components
 
-Ruuter endpoints live under `DSL/Ruuter.public/global-classifier/` or `DSL/Ruuter.private/global-classifier/`, followed by the method and path (for example `POST/internal/agencies/data/start-generation.yml`). Service-to-service endpoints are under `internal/` on Ruuter private. Resql queries live under `DSL/Resql/global-classifier/POST/`.
+Ruuter endpoints live under `DSL/Ruuter.public/global-classifier/` or `DSL/Ruuter.private/global-classifier/`, followed by the method and path (for example `POST/internal/agencies/data/start-generation.yml`). Service-to-service endpoints are under `internal/` on Ruuter private, behind a service key guard: callers send header `x-ruuter-service-key` (CronManager jobs and scripts: `CRONMANAGER_SERVICE_KEY`; Dataset Generator: `DATASET_GENERATOR_SERVICE_KEY`), and an internal DSL that calls another one forwards the key. Resql queries live under `DSL/Resql/global-classifier/POST/`.
 
 | Component | Where | Role |
 |---|---|---|
@@ -30,7 +30,7 @@ Ruuter endpoints live under `DSL/Ruuter.public/global-classifier/` or `DSL/Ruute
 | `GET /internal/agencies/data/poll-centops` | Ruuter private | Fetches the CentOps list, saves agencies and data requests, then calls `start-generation`. |
 | `POST /internal/agencies/data/start-generation` | Ruuter private | Starts at most one generation run. |
 | `POST /internal/data/generate` | Ruuter private | Triggers the `dataset_pipeline_schedule` job. |
-| `POST /data/callback` | Ruuter public | Called by the Dataset Generator when a run finishes. |
+| `POST /internal/data/callback` | Ruuter private | Called by the Dataset Generator when a run finishes, with its service key. |
 | `POST /internal/agencies/data/generation` | Ruuter private | Records the outcome of a run: completes its requests, updates agency sync status and the dataset version status. |
 | `POST /agencies/data/retry` | Ruuter private | Behind the Resync button in the GUI. |
 | `POST /chats/classify` | Ruuter public | Drops predictions for agencies outside the network. |
@@ -181,7 +181,7 @@ sequenceDiagram
 
 ### 4.2 Starting a generation run
 
-`POST /agencies/data/start-generation` is called every 5 minutes by `agency_data_sync`, after every CentOps poll, and by the GUI retry.
+`POST /agencies/data/start-generation` is called every 5 minutes by `agency_data_sync` (which the GUI retry also starts) and after every CentOps poll.
 
 1. **Clear stuck runs** (`update-stuck-generation-failed.sql`). A dataset version still `Generation_in_Progress` 3 hours after it was created is set to `Generation_Failed`. Its `IN_PROGRESS` requests, and any other `IN_PROGRESS` request not updated for 3 hours, become `FAILED` ("Generation timed out", `retry_count` + 1), and their agencies become `Sync_with_CKB_Failed`.
 2. **One run at a time** (`check-generation-in-progress.sql`). If any dataset version is `Generation_in_Progress` or any request is `IN_PROGRESS`, it returns `{ started: false, reason: "generation already running" }`.
@@ -205,7 +205,7 @@ sequenceDiagram
     participant Pipe as dataset_pipeline_s3.sh
     participant S3 as CKB data (presigned URLs)
     participant DG as Dataset Generator
-    participant CB as data/callback (Ruuter)
+    participant CB as internal/data/callback (Ruuter)
     participant Proc as callback_format.sh and processor
     participant Out as agencies/data/generation (Ruuter)
     SG->>Gen: dataset ID, version, claimed requests
@@ -225,7 +225,7 @@ sequenceDiagram
 3. Sends one entry per unpacked agency to `[#GLOBAL_CLASSIFIER_DATASET_GENERATOR]/generate-bulk`. Each entry holds `agency_id`, `agency_name`, `data_path`, `output_filename`, `version_id` and `session_id`. The output file name and version ID are both the dataset ID.
 4. If the download fails, nothing could be unpacked, or the generator rejects the request, the script marks the progress session failed and posts `Generation_Failed` to `/agencies/data/generation`, listing the affected agencies as `Sync_with_CKB_Failed`. It then clears this run's files from `/app/data`.
 
-**Callback** (`POST /data/callback`)
+**Callback** (`POST /internal/data/callback`)
 
 - `success`: runs the `callback_format` CronManager job with `taskId` (the progress session ID), `filePath` and `results`.
 - `failed` or `error`: reads the dataset ID from the file name (`<datasetId>.csv`). If there is no file path, it uses the dataset version that is currently in progress. It then posts `Generation_Failed` to `/agencies/data/generation`. If recording the failure fails, it returns 500 so that the generator retries the callback.
@@ -283,8 +283,8 @@ With an empty hash, the CentOps hash always differs, so a new request is saved, 
 On the Integrated Agencies page, the Resync button is enabled only when the agency is `Sync_with_CKB_Failed`. It calls `POST /agencies/data/retry` on Ruuter private with `{ agencyId }`.
 
 1. `update-failed-agency-data-request-pending.sql` resets the agency's latest request to `PENDING` if it is `FAILED`, the agency is in the network and the link is valid for more than 10 more minutes. Unlike the automatic retry, it ignores `retry_count`. It sets the agency to `Sync_in_progress_with_CKB`.
-2. It calls `start-generation`. If a run is already going, the request stays `PENDING` and the next run picks it up.
-3. It returns `{ retried: true, generation }`, or `{ retried: false, reason: "not retryable" }`. In the second case, the GUI says the link may have expired and a new one will arrive with the next CentOps poll.
+2. It starts the CronManager job `agency_data_sync`, which calls `start-generation` with the CronManager key (the GUI holds no service key, so it can't call `internal/` itself). If a run is already going, or the job can't be started, the request stays `PENDING` and the next run picks it up.
+3. It returns `{ retried: true, syncStarted }`, or `{ retried: false, reason: "not retryable" }`. In the second case, the GUI says the link may have expired and a new one will arrive with the next CentOps poll.
 
 ## 5. Failure handling
 

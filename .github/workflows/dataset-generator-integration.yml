@@ -7,6 +7,8 @@ on:
       - 'DSL/Resql/global-classifier/**/dataset*'
       - 'DSL/Ruuter.public/global-classifier/*/datasets/**'
       - 'DSL/Ruuter.private/global-classifier/*/internal/datasets/**'
+      - 'DSL/Ruuter.private/global-classifier/*/internal/.guard'
+      - 'tests/integration_tests/**'
       - 'DSL/CronManager/**'
       - 'DSL/Liquibase/**'
       - 'src/s3_dataset_processor/**'

@@ -1,12 +1,16 @@
 declare:
   call: declare
   version: 0.1
-  description: "Callback endpoint for dataset generation status logging"
+  description: "Internal (service-to-service): the Dataset Generator reports a finished run here (DATASET_GENERATOR_SERVICE_KEY). Success starts callback_format; failure marks the dataset version Generation_Failed"
   method: post
   accepts: json
   returns: json
   namespace: global-classifier
   allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
     body:
       - field: task_id
         type: string
@@ -138,6 +142,8 @@ update_failed_generation:
   call: http.post
   args:
     url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/agencies/data/generation"
+    headers:
+      x-ruuter-service-key: ${incoming.headers["x-ruuter-service-key"]}
     body:
       datasetId: ${String(failed_dataset_id)}
       generationStatus: "Generation_Failed"

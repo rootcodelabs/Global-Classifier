@@ -6,6 +6,11 @@ declaration:
   accepts: json
   returns: json
   namespace: global-classifier
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 # The body goes to Resql unchanged, so Resql checks the parameters exactly as before. Callers must send a JSON
 # body ({} when there are no parameters) and no null values: Ruuter rejects both before this DSL runs.

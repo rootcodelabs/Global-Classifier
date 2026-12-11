@@ -70,7 +70,11 @@ class Platform:
         response = requests.post(
             url,
             json=body,
-            headers={"Content-Type": "application/json"},
+            # Ruuter private internal/ needs the CronManager service key; never log these headers
+            headers={
+                "Content-Type": "application/json",
+                "x-ruuter-service-key": self.constants.get("CRONMANAGER_SERVICE_KEY", ""),
+            },
             timeout=self.timeout,
         )
         logger.info(f"POST {url} -> {response.status_code}")

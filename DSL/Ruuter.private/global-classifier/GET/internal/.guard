@@ -1,8 +1,29 @@
-# Runs before every DSL under GET/internal/. Ruuter runs only the nearest .guard, so without this file
-# the cookie guard (GET/.guard) would apply and reject service-to-service calls.
-# For now this guard lets every request through: no token check yet (decision 2026-12-03).
-# Deployed environments restrict internal/ to the callers' IPs (application.internalRequests.*).
-allow_internal:
+# Runs before every DSL under GET/internal/. Ruuter runs only the nearest .guard, so this replaces the
+# cookie guard (GET/.guard) for service-to-service endpoints.
+# Service key guard, deny by default: the caller sends its key in the x-ruuter-service-key header (never in the URL).
+# - Every internal DSL allowlists that header. Ruuter drops headers a DSL does not allowlist before this guard
+#   runs, so without the allowlist entry the guard never sees the key.
+# - Keys come from constants.ini (a Kubernetes Secret in deployed environments). A key that is not defined there
+#   stays as the literal placeholder text, which starts with "[" + "#"; a missing, empty or placeholder header is
+#   rejected first. Never write "[" directly followed by "#" here except around a real constant name: Ruuter
+#   replaces constants with a regex that would then match up to the next "]", and the guard would fail to load.
+# - Every branch ends with an explicit status: a guard that ends without one counts as 200.
+check_key:
+  switch:
+    - condition: ${incoming.headers == null || !incoming.headers["x-ruuter-service-key"] || incoming.headers["x-ruuter-service-key"].startsWith("[" + "#")}
+      next: guard_fail
+    - condition: ${incoming.headers["x-ruuter-service-key"] === "[#CRONMANAGER_SERVICE_KEY]"}
+      next: guard_success
+    - condition: ${incoming.headers["x-ruuter-service-key"] === "[#DATASET_GENERATOR_SERVICE_KEY]"}
+      next: guard_success
+  next: guard_fail
+
+guard_success:
   return: "success"
   status: 200
+  next: end
+
+guard_fail:
+  return: "unauthorized"
+  status: 401
   next: end

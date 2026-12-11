@@ -78,7 +78,7 @@ progress_update_payload=$(cat <<EOF
 EOF
 )
 
-progress_update_response=$(curl -s -X POST "$PROGRESS_UPDATE_URL" \
+progress_update_response=$(curl -s -H "x-ruuter-service-key: ${CRONMANAGER_SERVICE_KEY:-}" -X POST "$PROGRESS_UPDATE_URL" \
   -H "Content-Type: application/json" \
   -d "$progress_update_payload")
 echo "Progress session update response: $progress_update_response"
@@ -162,7 +162,7 @@ else
     # Without this the run stays in progress until the 3-hour stuck clean-up
     if [[ "$dataset_id" =~ ^[0-9]+$ ]]; then
         failure_payload="{\"agencies\": [], \"datasetId\": $dataset_id, \"generationStatus\": \"Generation_Failed\"}"
-        failure_response=$(curl -s -X POST "${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/agencies/data/generation" \
+        failure_response=$(curl -s -H "x-ruuter-service-key: ${CRONMANAGER_SERVICE_KEY:-}" -X POST "${GLOBAL_CLASSIFIER_RUUTER_PRIVATE}/internal/agencies/data/generation" \
           -H "Content-Type: application/json" \
           -d "$failure_payload")
         log "Failure status update response: $failure_response"
@@ -180,7 +180,7 @@ else
 }
 EOF
 )
-    progress_update_response=$(curl -s -X POST "$PROGRESS_UPDATE_URL" \
+    progress_update_response=$(curl -s -H "x-ruuter-service-key: ${CRONMANAGER_SERVICE_KEY:-}" -X POST "$PROGRESS_UPDATE_URL" \
       -H "Content-Type: application/json" \
       -d "$progress_update_payload")
     log "Progress status updated to failed: $progress_update_response"

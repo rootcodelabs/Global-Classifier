@@ -73,7 +73,7 @@ If CentOps lists the agency with `partOfNetwork: false` the first time GC sees i
 
 ### 3.4 The new dataset version is built
 
-When the generator finishes, it calls `POST /data/callback`. That endpoint runs the `callback_format` CronManager job, which runs `dataset_generation_callback_processor.py`:
+When the generator finishes, it calls `POST /internal/data/callback` on Ruuter private, with its service key. That endpoint runs the `callback_format` CronManager job, which runs `dataset_generation_callback_processor.py`:
 
 1. Downloads the CSV of the latest successful dataset version from S3, and adds this run's rows to it. For the very first dataset, only this run's rows are used.
 2. Drops the rows of agencies outside the network and renumbers the rows for the new version.
@@ -104,6 +104,6 @@ On failure the stored hash stays empty, so the retry also counts as a new agency
 | Start run | `POST /agencies/data/start-generation`, `update-claimed-agency-data-requests.sql`, `POST /datasets/version/major` |
 | Link request | `update-requests-dataset-version-and-agencies-sync-status.sql` |
 | Generate | `POST /data/generate`, `dataset_pipeline_s3.sh`, Dataset Generator `POST /generate-bulk` |
-| Callback | `POST /data/callback`, `callback_format.sh`, `dataset_generation_callback_processor.py` |
+| Callback | `POST /internal/data/callback`, `callback_format.sh`, `dataset_generation_callback_processor.py` |
 | Record outcome | `POST /agencies/data/generation`, `update-completed-agency-data-requests.sql`, `update-data-generation-status.sql` |
 | Progress | `POST /datasets/progress/create`, `POST /datasets/progress/update` |

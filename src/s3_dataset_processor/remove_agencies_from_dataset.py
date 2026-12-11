@@ -16,6 +16,7 @@ from constants import (
     AGGREGATED_CSV_FILE,
     GENERATION_STATUS_UPDATE_URL,
     OUTPUT_DATA_DIR,
+    INTERNAL_HEADERS,
 )
 from dataset_generation_callback_processor import (
     notify_dataset_update,
@@ -63,7 +64,7 @@ def set_generation_status(dataset_id: int, generation_status: str) -> None:
     response = requests.post(
         GENERATION_STATUS_UPDATE_URL,
         json={"datasetId": str(dataset_id), "generationStatus": generation_status},
-        headers={"Content-Type": "application/json"},
+        headers=INTERNAL_HEADERS,
         timeout=30,
     )
     if response.status_code not in [200, 201]:

@@ -26,6 +26,7 @@ from constants import (
     DATA_DIRECTORY,
     AGENCIES_IN_NETWORK_URL,
     LATEST_SUCCESSFUL_DATASET_URL,
+    INTERNAL_HEADERS,
 )
 
 # --- Logging Setup ---
@@ -73,7 +74,7 @@ def get_agencies_in_network() -> set:
     response = requests.post(
         AGENCIES_IN_NETWORK_URL,
         json={},
-        headers={"Content-Type": "application/json"},
+        headers=INTERNAL_HEADERS,
         timeout=30,
     )
     if response.status_code not in [200, 201]:
@@ -88,7 +89,7 @@ def get_previous_successful_dataset_id(dataset_id: int) -> int | None:
     response = requests.post(
         LATEST_SUCCESSFUL_DATASET_URL,
         json={"datasetId": dataset_id},
-        headers={"Content-Type": "application/json"},
+        headers=INTERNAL_HEADERS,
         timeout=30,
     )
     if response.status_code not in [200, 201]:
@@ -164,7 +165,7 @@ def notify_progress_uploading_to_s3(session_id: int) -> None:
         response = requests.post(
             PROGRESS_UPDATE_URL,
             json=payload,
-            headers={"Content-Type": "application/json"},
+            headers=INTERNAL_HEADERS,
             timeout=30,
         )
         logger.info(f"Progress update response - HTTP Status: {response.status_code}")
@@ -186,7 +187,7 @@ def notify_dataset_update(output_csv_path: str) -> None:
         update_response = requests.post(
             DATASET_UPDATE_URL,
             json=update_payload,
-            headers={"Content-Type": "application/json"},
+            headers=INTERNAL_HEADERS,
             timeout=30,
         )
         logger.info(
@@ -228,7 +229,7 @@ def send_status_update(dataset_id: int, encoded_results: str) -> None:
         response = requests.post(
             STATUS_UPDATE_URL,
             json=callback_payload,
-            headers={"Content-Type": "application/json"},
+            headers=INTERNAL_HEADERS,
             timeout=30,
         )
         logger.info(f"Status update response - HTTP Status: {response.status_code}")

@@ -26,11 +26,13 @@ services:
     image: ruuter
     environment:
       - application.cors.allowedOrigins=http://localhost:3001,http://localhost:3003,http://localhost:8088,http://localhost:3002,http://localhost:3004,http://localhost:8000
-      - application.httpCodesAllowList=200,201,202,400,401,403,500
+      - application.httpCodesAllowList=200,201,202,204,400,401,403,500
       - application.internalRequests.allowedIPs=127.0.0.1
-      - application.logging.displayRequestContent=true
-      - application.logging.displayResponseContent=true
+      # Off: internal/ requests carry the service key header, the CentOps authorization header and presigned URLs
+      - application.logging.displayRequestContent=false
+      - application.logging.displayResponseContent=false
       - application.logging.printStackTrace=true
+      # Local dev: the internal/ IP check is off. Deployed environments set false + allowedIPs (see docs/ruuter-migration-plan.md, D2)
       - application.internalRequests.disabled=true
       - server.port=8088
     volumes:

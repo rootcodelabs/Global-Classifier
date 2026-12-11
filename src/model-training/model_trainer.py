@@ -17,6 +17,7 @@ from constants import (
     DEPLOYMENT_ENDPOINT,
     UPDATE_TRAINING_PROGRESS_SESSION_ENDPOINT,
     UPDATE_MODEL_TRAINING_STATUS_ENDPOINT,
+    INTERNAL_HEADERS,
     TRAINING_IN_PROGRESS_PROGRESS_STATUS,
     DEPLOYING_MODEL_PROGRESS_STATUS,
     MODEL_TRAINED_AND_DEPLOYED_PROGRESS_STATUS,
@@ -124,7 +125,7 @@ class ModelTrainer:
                 response = requests.post(
                     url=UPDATE_TRAINING_PROGRESS_SESSION_ENDPOINT,
                     json=payload,
-                    headers={"Content-Type": "application/json"},
+                    headers=INTERNAL_HEADERS,
                     timeout=300,  # 5 minute timeout for updating progress session
                 )
 
@@ -180,7 +181,7 @@ class ModelTrainer:
             response = requests.post(
                 url=UPDATE_MODEL_TRAINING_STATUS_ENDPOINT,
                 json=payload,
-                headers={"Content-Type": "application/json"},
+                headers=INTERNAL_HEADERS,
             )
 
             logger.info(
@@ -590,7 +591,7 @@ class ModelTrainer:
             response = requests.post(
                 DEPLOYMENT_ENDPOINT,
                 json=payload,
-                headers={"Content-Type": "application/json"},
+                headers=INTERNAL_HEADERS,
                 timeout=300,  # 5 minute timeout for deployment operations
             )
 

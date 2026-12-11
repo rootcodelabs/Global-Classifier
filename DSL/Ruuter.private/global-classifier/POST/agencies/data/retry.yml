@@ -1,7 +1,7 @@
 declaration:
   call: declare
   version: 0.1
-  description: "Retry an agency's failed data request and start dataset generation"
+  description: "Retry an agency's failed data request and start the agency sync job (agency_data_sync), which starts dataset generation"
   method: post
   accepts: json
   returns: json
@@ -38,27 +38,35 @@ checkResetResult:
       next: returnNotRetryable
   next: startGeneration
 
+# A user request carries no service key, so it can't call internal/agencies/data/start-generation. The
+# CronManager job agency_data_sync calls it with the CronManager key. If the job can't be started, the
+# request stays PENDING and the job's next scheduled run (every 5 minutes) picks it up.
 startGeneration:
   call: http.post
   args:
-    url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/agencies/data/start-generation"
-    body: {}
+    url: "[#GLOBAL_CLASSIFIER_CRON_MANAGER]/execute/data_sync/agency_data_sync"
   result: startResult
   error: returnRetryQueued
-  next: returnRetryStarted
+  next: checkStartResult
+
+checkStartResult:
+  switch:
+    - condition: ${200 <= startResult.response.statusCodeValue && startResult.response.statusCodeValue < 300}
+      next: returnRetryStarted
+  next: returnRetryQueued
 
 returnRetryStarted:
   assign:
     retryResponse:
       retried: true
-      generation: ${startResult.response.body.response}
+      syncStarted: true
   next: returnRetryResponse
 
 returnRetryQueued:
   assign:
     retryResponse:
       retried: true
-      generation: null
+      syncStarted: false
   next: returnRetryResponse
 
 returnNotRetryable:

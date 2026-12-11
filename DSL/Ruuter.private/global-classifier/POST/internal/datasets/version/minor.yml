@@ -6,6 +6,11 @@ declaration:
   accepts: json
   returns: json
   namespace: global-classifier
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 getLatestDataset:
   call: http.post

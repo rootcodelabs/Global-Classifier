@@ -6,6 +6,11 @@ declaration:
   accepts: json
   returns: json
   namespace: global-classifier
+  allowlist:
+    headers:
+      - field: x-ruuter-service-key
+        type: string
+        description: "Service key of the calling service, checked by internal/.guard"
 
 validateCentopsSettings:
   switch:
@@ -114,6 +119,8 @@ startGeneration:
   call: http.post
   args:
     url: "[#GLOBAL_CLASSIFIER_RUUTER_PRIVATE]/internal/agencies/data/start-generation"
+    headers:
+      x-ruuter-service-key: ${incoming.headers["x-ruuter-service-key"]}
   result: startGenerationResult
   error: logPollSummary
   next: logPollSummary

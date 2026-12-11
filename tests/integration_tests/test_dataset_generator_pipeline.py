@@ -7,19 +7,28 @@ See docker-compose-test.yml / tests/integration_tests/test_doubles for what's
 real vs. stubbed in this slice.
 """
 
+import configparser
 import io
 import json
 import time
 import urllib.parse
 import zipfile
+from pathlib import Path
 from datetime import timedelta
 
 import requests
+
+# internal/ on Ruuter private needs a service key (the test stack's key from constants.test.ini)
+_constants = configparser.ConfigParser(interpolation=None)
+_constants.optionxform = str
+_constants.read(Path(__file__).parent / "constants.test.ini")
+INTERNAL_HEADERS = {"x-ruuter-service-key": _constants["DSL"]["CRONMANAGER_SERVICE_KEY"]}
 
 
 def _create_progress_session(ruuter_internal_url: str, dataset_id: int = 1) -> int:
     response = requests.post(
         f"{ruuter_internal_url}/datasets/progress/create",
+        headers=INTERNAL_HEADERS,
         json={"datasetId": dataset_id, "majorVersion": 1, "minorVersion": 0},
         timeout=30,
     )
@@ -64,6 +73,7 @@ class TestProgressSessionLifecycle:
 
         response = requests.post(
             f"{ruuter_internal_url}/datasets/progress/update",
+            headers=INTERNAL_HEADERS,
             json={
                 "sessionId": session_id,
                 "generationStatus": "Downloading Source Datasets",
