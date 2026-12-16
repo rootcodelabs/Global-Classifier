@@ -144,9 +144,11 @@ def test_guard_checks_the_header_and_key_the_service_uses():
     guard = GUARD.read_text(encoding="utf-8")
 
     assert f"incoming.headers['{SERVICE_TOKEN_HEADER}']" in guard
-    # Compared with the same constants.ini key the service reads, and refused when it is empty
-    assert guard.count(f"[#{TOKEN_KEY}]") == 2
+    # Compared with the same constants.ini key the service reads, and refused when it is empty or
+    # missing from constants.ini (Ruuter then leaves the placeholder as literal text)
+    assert guard.count(f"[#{TOKEN_KEY}]") == 3
     assert f"'[#{TOKEN_KEY}]' !== ''" in guard
+    assert f"!'[#{TOKEN_KEY}]'.startsWith('[' + '#')" in guard
     assert "status: 401" in guard
 
 
