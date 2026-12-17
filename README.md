@@ -33,7 +33,7 @@ Windows:
 - Clone [TIM](https://github.com/buerokratt/TIM)
 - Navigate to TIM and build the image using the command `docker build -t tim .` (the version must support GovSSO; the current `main` does)
 - Clone [Authentication Layer](https://github.com/buerokratt/Authentication-layer)
-- Navigate to Authentication Layer, checkout to the `dev` branch and build the image using the command `docker build -f Dockerfile.dev -t authentication-layer .` (its URLs come from `config/auth-layer/env-config.js` in this repository)
+- Navigate to Authentication Layer and, on the default `main` branch, build the image using the command `docker build -f Dockerfile.dev -t authentication-layer .` (its URLs come from `config/auth-layer/env-config.js` in this repository)
 - Clone [S3 Ferry](https://github.com/buerokratt/S3-Ferry)
 - Navigate to S3-Ferry and build the image using the command `docker build  -t s3-ferry .`
 - Clone [Cron Manager](https://github.com/buerokratt/CronManager) 
