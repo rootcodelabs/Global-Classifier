@@ -31,10 +31,9 @@ Windows:
 - Clone [Data Mapper](https://github.com/buerokratt/DataMapper)
 - Navigate to Data Mapper and build the image using the command `docker build -t data-mapper .`
 - Clone [TIM](https://github.com/buerokratt/TIM)
-- Navigate to TIM and build the image using the command `docker build -t tim .`
+- Navigate to TIM and build the image using the command `docker build -t tim .` (the version must support GovSSO; the current `main` does)
 - Clone [Authentication Layer](https://github.com/buerokratt/Authentication-layer)
-- Go to public/env-config.js and update the RUUTER_API_URL to 'http://localhost:8086/global-classifier'
-- Navigate to Authentication Layer, checkout to the `dev` branch and build the image using the command `docker build -f Dockerfile.dev -t authentication-layer .`
+- Navigate to Authentication Layer, checkout to the `dev` branch and build the image using the command `docker build -f Dockerfile.dev -t authentication-layer .` (its URLs come from `config/auth-layer/env-config.js` in this repository)
 - Clone [S3 Ferry](https://github.com/buerokratt/S3-Ferry)
 - Navigate to S3-Ferry and build the image using the command `docker build  -t s3-ferry .`
 - Clone [Cron Manager](https://github.com/buerokratt/CronManager) 
@@ -63,8 +62,52 @@ provider:
 
 ## Data Migration
 
-In order to access the GUI, data migration script should be executed. It will add the initial configurations of the system
-run `migrate.sh` file and it will create the initial user with test Smart ID `EE30303039914` and the GUI can be accessed by logging in with the added Smart ID
+Run the `migrate.sh` file before logging in to the GUI. It adds the initial configuration of the system and an administrator with the ID code `EE30303039914`.
+
+## Logging in to the GUI
+
+Users authenticate through TARA/GovSSO. For local development, [GovSSO-Mock](https://github.com/buerokratt/GovSSO-Mock) takes the place of the real identity provider.
+
+### One-time setup
+
+1. Clone GovSSO-Mock **next to this repository**, because the compose files mount its truststore from `../GovSSO-Mock`:
+
+   ```bash
+   git clone https://github.com/buerokratt/GovSSO-Mock ../GovSSO-Mock
+   ```
+
+2. Replace the contents of `GovSSO-Mock/config/clients.json` with:
+
+   ```json
+   [
+     {
+       "client_id": "tim-local",
+       "backchannel_logout_uri": "http://localhost:8085/oauth2/back-channel-logout/govsso",
+       "redirect_uris": ["http://localhost:8085/authenticate"],
+       "post_logout_redirect_uris": ["http://localhost:8085/"]
+     }
+   ]
+   ```
+
+3. In `GovSSO-Mock/config/users.json`, change the `sub` of the first user to `EE30303039914`, the administrator added by `migrate.sh`.
+
+### Logging in
+
+1. Start GovSSO-Mock first. Its first start generates the truststore that TIM needs:
+
+   ```bash
+   docker compose -f ../GovSSO-Mock/docker-compose.yml up -d
+   ```
+
+2. Start this stack.
+3. Open <http://localhost:3004/et/log-in>, start the login and pick the user with the code `EE30303039914`. If the browser warns about the certificate of `govsso-mock.localhost:10443`, accept it; the mock uses a self-signed one.
+
+You are then redirected to the GUI at <http://localhost:3003/global-classifier>.
+
+| Problem | Cause |
+| --- | --- |
+| GovSSO-Mock's `setup` container fails with `client.localhost.truststore.p12 (Is a directory)` | This stack was started before GovSSO-Mock, so Docker created a directory in place of the missing truststore file. Run `docker compose rm -sf tim`, delete that directory in `GovSSO-Mock/config/tls/client`, start GovSSO-Mock, then start this stack again. |
+| Login returns to the login page | The selected user's `sub` has no matching `id_code` with a role in the `user` table. |
 
 ## CentOps Configuration
 
